@@ -49,7 +49,7 @@ jobs:
       # Updates the existing object in place, keeping its run history (Slim CI state).
       # Never CREATE OR REPLACE this object.
       - name: Deploy merged code to the prod dbt project object
-        run: snow dbt deploy "$PROD_PROJECT" --source . --default-target prod --dbt-version "$DBT_VERSION" -x
+        run: snow dbt deploy "$PROD_PROJECT" --source . --default-target prod --dbt-version "$DBT_VERSION" --external-access-integration DBT_PACKAGES_ACCESS -x
 
       - name: Build prod
         run: |

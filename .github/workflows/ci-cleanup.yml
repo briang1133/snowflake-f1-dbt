@@ -1,0 +1,41 @@
+name: dbt CI cleanup
+
+# Drops the per-PR CI schemas and tester object when a pull request is closed (merged or not).
+# Uses the same OIDC identity as CI (service user F1_DBT_CI, subject ...:pull_request).
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+  SNOWFLAKE_USER: F1_DBT_CI
+  SNOWFLAKE_ROLE: F1_DBT_DEPLOYER
+  SNOWFLAKE_WAREHOUSE: SNOWFLAKE_LEARNING_WH
+  CI_PROJECT: DBT_DEMO_DATA.F1_CI.F1_DBT_PR_${{ github.event.pull_request.number }}
+  CI_SCHEMA: DBT_DEMO_DATA.F1_PR_${{ github.event.pull_request.number }}
+
+jobs:
+  drop-pr-objects:
+    name: Drop PR schemas and tester object
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Snowflake CLI (OIDC)
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+
+      - name: Drop PR objects
+        run: |
+          snow sql -x -q "DROP DBT PROJECT IF EXISTS $CI_PROJECT"
+          snow sql -x -q "DROP SCHEMA IF EXISTS $CI_SCHEMA"
+          snow sql -x -q "DROP SCHEMA IF EXISTS ${CI_SCHEMA}_SNAPSHOTS"
+          {
+            echo "### Cleaned up PR #${{ github.event.pull_request.number }}"
+            echo "- Dropped \`$CI_PROJECT\`"
+            echo "- Dropped \`$CI_SCHEMA\` and \`${CI_SCHEMA}_SNAPSHOTS\`"
+          } >> "$GITHUB_STEP_SUMMARY"

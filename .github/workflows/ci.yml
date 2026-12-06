@@ -19,8 +19,10 @@ env:
   SNOWFLAKE_ROLE: F1_DBT_DEPLOYER
   SNOWFLAKE_WAREHOUSE: SNOWFLAKE_LEARNING_WH
   PROD_PROJECT: DBT_DEMO_DATA.F1.F1_DBT
-  CI_PROJECT: DBT_DEMO_DATA.F1_CI.F1_DBT_CI
   DBT_VERSION: "2.0.0"
+  # Each pull request gets its own tester object and model schema, dropped by ci-cleanup.yml on close.
+  CI_PROJECT: DBT_DEMO_DATA.F1_CI.F1_DBT_PR_${{ github.event.pull_request.number || format('RUN_{0}', github.run_id) }}
+  CI_SCHEMA: F1_PR_${{ github.event.pull_request.number || format('RUN_{0}', github.run_id) }}
 
 jobs:
   secret-scan:
@@ -71,7 +73,7 @@ jobs:
 
       # --dbt-version applies at create time, so the first auto-compile already runs on dbt v2.
       - name: Deploy PR code as the CI tester object (never touches prod)
-        run: snow dbt deploy "$CI_PROJECT" --source . --default-target ci --dbt-version "$DBT_VERSION" -x
+        run: snow dbt deploy "$CI_PROJECT" --source . --default-target ci --dbt-version "$DBT_VERSION" --external-access-integration DBT_PACKAGES_ACCESS -x
 
       - name: Check whether prod has state to compare against
         id: state
@@ -85,7 +87,9 @@ jobs:
         if: steps.state.outputs.available == 'yes'
         run: |
           echo "### Slim CI: \`state:modified+\` deferring to \`$PROD_PROJECT\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "PR models: \`DBT_DEMO_DATA.$CI_SCHEMA\` (tester object \`$CI_PROJECT\`)" >> "$GITHUB_STEP_SUMMARY"
           snow dbt execute -x \
+            --env-vars "{\"DBT_CI_SCHEMA\": \"$CI_SCHEMA\"}" \
             --import "SYSTEM\$DBT_GET_LAST_SUCCESSFUL_RUN_TARGET('$PROD_PROJECT') as state" \
             "$CI_PROJECT" \
             build --target ci --state ./imports/state --defer --select state:modified+
@@ -94,7 +98,11 @@ jobs:
         if: steps.state.outputs.available != 'yes'
         run: |
           echo "### Full CI build (no successful prod run found)" >> "$GITHUB_STEP_SUMMARY"
-          snow dbt execute -x "$CI_PROJECT" build --target ci
+          echo "PR models: \`DBT_DEMO_DATA.$CI_SCHEMA\` (tester object \`$CI_PROJECT\`)" >> "$GITHUB_STEP_SUMMARY"
+          snow dbt execute -x \
+            --env-vars "{\"DBT_CI_SCHEMA\": \"$CI_SCHEMA\"}" \
+            "$CI_PROJECT" \
+            build --target ci
 
   dbt-charts:
     name: Validate dbt Charts boards

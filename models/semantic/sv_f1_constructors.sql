@@ -1,0 +1,151 @@
+{{
+    config(
+        materialized='semantic_view',
+        static_analysis='off',
+    )
+}}
+
+TABLES (
+  races AS {{ ref('dim_races') }} PRIMARY KEY (session_key)
+    WITH SYNONYMS = ('grands prix', 'GPs', 'rounds') COMMENT = 'One row per Grand Prix race (2025-2026 seasons)',
+  teams AS {{ ref('dim_teams') }} PRIMARY KEY (team_name)
+    WITH SYNONYMS = ('constructors') COMMENT = 'One row per Formula 1 racing team (constructor)',
+  team_race AS {{ ref('fct_team_race_performance') }} PRIMARY KEY (team_race_id)
+    COMMENT = 'One row per team per Grand Prix: points, reliability, pit crew execution, tyre strategy',
+  driver_race AS {{ ref('fct_driver_race_breakdown') }} PRIMARY KEY (driver_race_id)
+    COMMENT = 'One row per driver per Grand Prix: result, points, lap pace, pit stops, tyre strategy',
+  debrief AS {{ ref('fct_team_debrief') }} PRIMARY KEY (team_race_id)
+    COMMENT = 'One row per team per Grand Prix: car pace deficit, tyre degradation, teammate spread, aero profile',
+  pit_stops AS {{ ref('int_team_pit_stops') }} PRIMARY KEY (pit_stop_id)
+    COMMENT = 'One row per pit lane visit',
+  stints AS {{ ref('int_stint_degradation') }} PRIMARY KEY (stint_id)
+    COMMENT = 'One row per driver tyre stint with fuel-corrected degradation'
+)
+RELATIONSHIPS (
+  team_race_to_races AS team_race (session_key) REFERENCES races,
+  team_race_to_teams AS team_race (team_name) REFERENCES teams,
+  driver_race_to_races AS driver_race (session_key) REFERENCES races,
+  driver_race_to_teams AS driver_race (team_name) REFERENCES teams,
+  debrief_to_races AS debrief (session_key) REFERENCES races,
+  debrief_to_teams AS debrief (team_name) REFERENCES teams,
+  pit_stops_to_races AS pit_stops (session_key) REFERENCES races,
+  pit_stops_to_teams AS pit_stops (team_name) REFERENCES teams,
+  stints_to_races AS stints (session_key) REFERENCES races,
+  stints_to_teams AS stints (team_name) REFERENCES teams
+)
+FACTS (
+  team_race.team_points_scored AS team_race.team_points_scored,
+  driver_race.points_scored AS driver_race.points_scored,
+  pit_stops.stop_duration_seconds AS pit_stops.stop_duration_seconds
+    COMMENT = 'Stationary pit stop time in seconds (car stopped, tyres changed)',
+  debrief.car_pace_deficit_pct AS debrief.car_pace_deficit_pct,
+  stints.deg_slope_s_per_lap AS stints.deg_slope_s_per_lap
+)
+DIMENSIONS (
+  races.season AS races.season_year WITH SYNONYMS = ('year', 'season year') COMMENT = 'Championship season, e.g. 2025 or 2026',
+  races.grand_prix AS races.meeting_name WITH SYNONYMS = ('race', 'GP', 'race name', 'event') COMMENT = 'Grand Prix name, e.g. Las Vegas Grand Prix',
+  races.circuit AS races.circuit_short_name WITH SYNONYMS = ('track', 'venue') COMMENT = 'Circuit short name, e.g. Las Vegas, Lusail, Monza',
+  races.country AS races.country_name,
+  races.race_date AS races.race_date WITH SYNONYMS = ('date') COMMENT = 'Race day',
+  races.circuit_archetype AS races.circuit_archetype WITH SYNONYMS = ('track type', 'circuit type')
+    COMMENT = 'Engineering archetype: high_downforce_street, low_drag_power, high_speed_aero, rear_limited_traction, balanced_all_round, unknown',
+  races.downforce_level AS races.downforce_level,
+  races.tyre_deg_severity AS races.tyre_deg_severity WITH SYNONYMS = ('tire wear severity'),
+  races.overtaking_difficulty AS races.overtaking_difficulty,
+  teams.team AS teams.team_name WITH SYNONYMS = ('constructor', 'team name', 'manufacturer') COMMENT = 'Racing team (constructor) name, e.g. McLaren, Ferrari, Red Bull Racing',
+  teams.team_colour_hex AS teams.team_colour_hex,
+  team_race.team_race_date AS team_race.race_date COMMENT = 'Race day of the team entry (use for per-race trends of team metrics)',
+  driver_race.driver AS driver_race.driver_full_name WITH SYNONYMS = ('driver name', 'racer') COMMENT = 'Driver full name',
+  driver_race.driver_code AS driver_race.driver_acronym WITH SYNONYMS = ('driver acronym', 'driver abbreviation') COMMENT = 'Three-letter driver code, e.g. VER, NOR, LEC',
+  driver_race.finish_position AS driver_race.finish_position WITH SYNONYMS = ('result', 'position', 'place'),
+  driver_race.is_winner AS driver_race.is_winner,
+  driver_race.is_dnf AS driver_race.is_dnf WITH SYNONYMS = ('retired', 'did not finish'),
+  driver_race.tyre_strategy AS driver_race.tyre_strategy WITH SYNONYMS = ('tire strategy', 'stint sequence'),
+  pit_stops.is_service_stop AS pit_stops.is_service_stop COMMENT = 'True for stationary tyre-change stops (excludes drive-throughs and penalties)',
+  pit_stops.pit_execution_tier AS pit_stops.pit_execution_tier COMMENT = 'elite (<2.5s), strong, average, slow_or_issue',
+  pit_stops.pit_driver_code AS pit_stops.driver_acronym,
+  stints.compound AS stints.compound WITH SYNONYMS = ('tyre', 'tire', 'tyre compound', 'tire compound') COMMENT = 'Pirelli compound: SOFT, MEDIUM, HARD, INTERMEDIATE, WET',
+  stints.pirelli_c_spec AS stints.pirelli_c_spec WITH SYNONYMS = ('C-spec', 'compound spec') COMMENT = 'Pirelli C1 (hardest) to C5 (softest)',
+  stints.deg_profile_tier AS stints.deg_profile_tier,
+  debrief.debrief_race_date AS debrief.race_date COMMENT = 'Race day of the debrief entry (use for per-race trends of debrief metrics)',
+  debrief.lead_driver_code AS debrief.lead_driver_acronym COMMENT = 'Faster of the two team drivers in that race',
+  debrief.car_pace_rank AS debrief.car_pace_rank COMMENT = 'Team car pace rank in the race (1 = fastest car)',
+  debrief.primary_focus_area AS debrief.primary_focus_area WITH SYNONYMS = ('focus area', 'priority', 'debrief diagnosis')
+)
+METRICS (
+  team_race.team_points AS SUM(team_race.team_points_scored) WITH SYNONYMS = ('constructor points', 'championship points', 'points')
+    COMMENT = 'Total constructor championship points',
+  team_race.races_run AS COUNT(team_race.team_race_id) WITH SYNONYMS = ('entries', 'team race entries')
+    COMMENT = 'Number of Grand Prix team entries',
+  team_race.races_analyzed AS COUNT(DISTINCT team_race.session_key) COMMENT = 'Number of distinct Grands Prix',
+  team_race.points_per_race AS SUM(team_race.team_points_scored) / NULLIF(COUNT(team_race.team_race_id), 0)
+    COMMENT = 'Average constructor points per Grand Prix entry',
+  team_race.double_points_races AS SUM(IFF(team_race.is_double_points_finish, 1, 0))
+    COMMENT = 'Races where both cars finished in the points',
+  team_race.double_points_rate AS SUM(IFF(team_race.is_double_points_finish, 1, 0)) / NULLIF(COUNT(team_race.team_race_id), 0)
+    COMMENT = 'Share of Grands Prix where both cars scored points',
+  team_race.total_dnfs AS SUM(team_race.dnf_count) WITH SYNONYMS = ('retirements', 'DNFs'),
+  team_race.total_service_pit_stops AS SUM(team_race.service_pit_stops) WITH SYNONYMS = ('pit stops'),
+  team_race.total_elite_pit_stops AS SUM(team_race.elite_stop_count) COMMENT = 'Stationary pit stops under 2.5 seconds',
+  team_race.elite_pit_stop_rate AS SUM(team_race.elite_stop_count) / NULLIF(SUM(team_race.service_pit_stops), 0)
+    COMMENT = 'Share of service pit stops completed in under 2.5 seconds',
+  team_race.avg_pit_stop_seconds AS AVG(team_race.avg_stop_duration_seconds) WITH SYNONYMS = ('average pit stop', 'avg stop time')
+    COMMENT = 'Mean stationary pit stop time (seconds), averaged across team race entries',
+  team_race.fastest_pit_stop_seconds AS MIN(team_race.fastest_stop_duration_seconds) WITH SYNONYMS = ('quickest pit stop', 'best stop time'),
+  team_race.fastest_stop_awards AS SUM(IFF(team_race.had_race_fastest_stop, 1, 0)) COMMENT = 'Grands Prix where the team had the fastest pit stop',
+  team_race.top_speed_kph AS MAX(team_race.max_speed_trap_kph) WITH SYNONYMS = ('top speed', 'speed trap'),
+  driver_race.driver_points AS SUM(driver_race.points_scored) WITH SYNONYMS = ('drivers points', 'driver championship points'),
+  driver_race.race_wins AS SUM(IFF(driver_race.is_winner, 1, 0)) WITH SYNONYMS = ('wins', 'victories'),
+  driver_race.podiums AS SUM(IFF(driver_race.finish_position <= 3, 1, 0)),
+  driver_race.driver_races AS COUNT(driver_race.driver_race_id) WITH SYNONYMS = ('starts'),
+  driver_race.avg_finish_position AS AVG(driver_race.finish_position) WITH SYNONYMS = ('average finish'),
+  driver_race.fastest_lap_seconds AS MIN(driver_race.fastest_lap_seconds) WITH SYNONYMS = ('fastest lap', 'best lap time'),
+  pit_stops.median_stop_seconds AS MEDIAN(pit_stops.stop_duration_seconds) WITH SYNONYMS = ('median pit stop')
+    COMMENT = 'Median stationary stop time across individual pit stops (filter is_service_stop = TRUE for tyre stops)',
+  pit_stops.pit_stop_count AS COUNT(pit_stops.pit_stop_id),
+  stints.stint_count AS COUNT(stints.stint_id) WITH SYNONYMS = ('stints'),
+  stints.avg_stint_laps AS AVG(stints.stint_laps) WITH SYNONYMS = ('stint length'),
+  stints.avg_compound_deg_slope AS AVG(stints.deg_slope_s_per_lap) COMMENT = 'Mean fuel-corrected degradation (seconds lost per lap) across stints',
+  debrief.avg_car_pace_deficit_pct AS AVG(debrief.car_pace_deficit_pct) WITH SYNONYMS = ('pace deficit', 'gap to fastest car')
+    COMMENT = 'Mean fuel-corrected pace deficit of the team''s faster car vs. the race benchmark car (fraction, 0.01 = 1%)',
+  debrief.avg_tyre_deg_slope AS AVG(debrief.avg_deg_slope_s_per_lap) WITH SYNONYMS = ('tyre degradation', 'tire deg', 'tyre wear')
+    COMMENT = 'Mean fuel-corrected tyre degradation slope (seconds lost per lap)',
+  debrief.avg_teammate_pace_spread AS AVG(debrief.teammate_pace_spread_s) WITH SYNONYMS = ('teammate gap', 'driver spread')
+    COMMENT = 'Mean lap-time gap between teammates in identical cars (seconds per lap)',
+  debrief.avg_speed_trap_delta_kph AS AVG(debrief.speed_trap_delta_vs_field_kph) WITH SYNONYMS = ('straight-line speed advantage', 'aero profile')
+    COMMENT = 'Speed-trap delta vs. field average (positive = lower drag / higher top speed)',
+  debrief.total_purple_mini_sectors AS SUM(debrief.total_purple_mini_sectors) WITH SYNONYMS = ('purple sectors'),
+  debrief.avg_team_points AS AVG(debrief.team_points_scored) COMMENT = 'Mean constructor points per Grand Prix entry (debrief grain)',
+  debrief.debrief_entries AS COUNT(debrief.team_race_id) COMMENT = 'Number of team race entries with a post-race debrief'
+)
+COMMENT = 'Formula 1 constructor and driver analytics for the 2025-2026 seasons (OpenF1): points, results, pit crew execution, tyre strategy and degradation, car pace, and teammate benchmarks'
+AI_SQL_GENERATION 'Season means races.season. "Points" means constructor points (team_race.team_points) unless the question names a driver. Pit stop time means stationary stop time; for individual stops filter pit_stops.is_service_stop = TRUE. Lower is better for pit stop times, pace deficit, degradation, teammate spread, and finish position. Pace deficit values are fractions (0.01 = 1%). Round seconds to 2 decimals and percentages to 1 decimal place. Grand Prix names end in "Grand Prix" (e.g. "Las Vegas Grand Prix"); match them with ILIKE.'
+AI_VERIFIED_QUERIES (
+  constructor_standings_2026 AS (
+    QUESTION 'What are the 2026 constructor standings?'
+    ONBOARDING_QUESTION TRUE
+    SQL 'SELECT t.team_name, SUM(tr.team_points_scored) AS team_points, COUNT(tr.team_race_id) AS races_run FROM team_race AS tr JOIN races AS r ON tr.session_key = r.session_key JOIN teams AS t ON tr.team_name = t.team_name WHERE r.season_year = 2026 GROUP BY t.team_name ORDER BY team_points DESC'
+  ),
+  fastest_median_pit_stop_2026 AS (
+    QUESTION 'Which team had the fastest median pit stop in 2026?'
+    ONBOARDING_QUESTION TRUE
+    SQL 'SELECT ps.team_name, ROUND(MEDIAN(ps.stop_duration_seconds), 2) AS median_stop_seconds, COUNT(ps.pit_stop_id) AS pit_stops FROM pit_stops AS ps JOIN races AS r ON ps.session_key = r.session_key WHERE ps.is_service_stop = TRUE AND r.season_year = 2026 GROUP BY ps.team_name ORDER BY median_stop_seconds ASC'
+  ),
+  las_vegas_2026_winner AS (
+    QUESTION 'Who won the 2026 Las Vegas Grand Prix?'
+    ONBOARDING_QUESTION TRUE
+    SQL 'SELECT r.meeting_name, dr.driver_full_name, dr.team_name, dr.winning_margin_seconds FROM driver_race AS dr JOIN races AS r ON dr.session_key = r.session_key WHERE dr.is_winner = TRUE AND r.season_year = 2026 AND r.meeting_name ILIKE ''%Las Vegas%'''
+  ),
+  most_wins_2025 AS (
+    QUESTION 'Which drivers won the most races in 2025?'
+    SQL 'SELECT dr.driver_full_name, dr.team_name, SUM(IFF(dr.is_winner, 1, 0)) AS race_wins FROM driver_race AS dr JOIN races AS r ON dr.session_key = r.session_key WHERE r.season_year = 2025 GROUP BY dr.driver_full_name, dr.team_name HAVING race_wins > 0 ORDER BY race_wins DESC'
+  ),
+  tyre_deg_high_downforce_street AS (
+    QUESTION 'Which constructor has the worst tyre degradation on high-downforce street circuits?'
+    SQL 'SELECT d.team_name, ROUND(AVG(d.avg_deg_slope_s_per_lap), 4) AS avg_tyre_deg_slope FROM debrief AS d JOIN races AS r ON d.session_key = r.session_key WHERE r.circuit_archetype = ''high_downforce_street'' AND d.avg_deg_slope_s_per_lap IS NOT NULL GROUP BY d.team_name ORDER BY avg_tyre_deg_slope DESC'
+  ),
+  elite_pit_stop_rate_by_season AS (
+    QUESTION 'What is each team''s elite pit stop rate by season?'
+    SQL 'SELECT r.season_year, tr.team_name, ROUND(SUM(tr.elite_stop_count) / NULLIF(SUM(tr.service_pit_stops), 0), 3) AS elite_pit_stop_rate FROM team_race AS tr JOIN races AS r ON tr.session_key = r.session_key GROUP BY r.season_year, tr.team_name ORDER BY r.season_year, elite_pit_stop_rate DESC'
+  )
+)

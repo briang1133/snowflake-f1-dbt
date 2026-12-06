@@ -1,0 +1,650 @@
+{
+  "version": 2,
+  "title": "F1 Constructor Strategy & Pit Execution",
+  "filters": {
+    "season": {
+      "label": "Season",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "static",
+        "values": [
+          "2026",
+          "2025"
+        ]
+      },
+      "default_values": [
+        "2026"
+      ]
+    },
+    "team": {
+      "label": "Racing Team",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "static",
+        "values": [
+          "Alpine",
+          "Aston Martin",
+          "Audi",
+          "Cadillac",
+          "Ferrari",
+          "Haas F1 Team",
+          "Kick Sauber",
+          "McLaren",
+          "Mercedes",
+          "Racing Bulls",
+          "Red Bull Racing",
+          "Williams"
+        ]
+      },
+      "default_values": []
+    }
+  },
+  "datasources": {
+    "ds-races-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(races_analyzed) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-fastest-stop-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(fastest_pit_stop_seconds) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-elite-rate-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(elite_pit_stop_rate) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-cumulative-points": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "RACE_DATE",
+          "type": "DATE"
+        },
+        {
+          "name": "TEAM_SERIES",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CUMULATIVE_POINTS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH per_race AS (\n    SELECT\n        race_date,\n        season,\n        team,\n        AGG(team_points) AS pts\n    FROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\n    WHERE\n        {{ filter('season') }}\n        AND {{ filter('team') }}\n    GROUP BY\n        race_date,\n        season,\n        team\n),\ntop_teams AS (\n    SELECT\n        team\n    FROM per_race\n    GROUP BY\n        team\n    ORDER BY\n        SUM(pts) DESC\n    LIMIT 5\n),\nseason_span AS (\n    SELECT\n        COUNT(DISTINCT season) AS n\n    FROM per_race\n)\nSELECT\n    p.race_date AS RACE_DATE,\n    IFF(s.n > 1, p.team || ' (' || p.season || ')', p.team) AS TEAM_SERIES,\n    SUM(p.pts) OVER (PARTITION BY p.season, p.team ORDER BY p.race_date) AS CUMULATIVE_POINTS\nFROM per_race AS p\nINNER JOIN top_teams AS t\n    ON p.team = t.team\nCROSS JOIN season_span AS s\nORDER BY\n    RACE_DATE,\n    TEAM_SERIES",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-points-by-team": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "POINTS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    team AS TEAM,\n    AGG(team_points) AS POINTS\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\nGROUP BY\n    team\nORDER BY\n    POINTS DESC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-median-stop": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "MEDIAN_STOP_S",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    team AS TEAM,\n    AGG(median_stop_seconds) AS MEDIAN_STOP_S\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    is_service_stop\n    AND {{ filter('season') }}\n    AND {{ filter('team') }}\nGROUP BY\n    team\nORDER BY\n    MEDIAN_STOP_S ASC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-compound-stints": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "COMPOUND",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "STINTS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    compound AS COMPOUND,\n    AGG(stint_count) AS STINTS\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\nGROUP BY\n    compound\nORDER BY\n    STINTS DESC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    },
+    "ds-team-scorecard": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "RACES",
+          "type": "NUMBER"
+        },
+        {
+          "name": "POINTS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "PTS_PER_RACE",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DOUBLE_PTS_RATE",
+          "type": "NUMBER"
+        },
+        {
+          "name": "AVG_STOP_S",
+          "type": "NUMBER"
+        },
+        {
+          "name": "ELITE_RATE",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TOP_KPH",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    team AS TEAM,\n    AGG(races_run) AS RACES,\n    AGG(team_points) AS POINTS,\n    AGG(points_per_race) AS PTS_PER_RACE,\n    AGG(double_points_rate) AS DOUBLE_PTS_RATE,\n    AGG(avg_pit_stop_seconds) AS AVG_STOP_S,\n    AGG(elite_pit_stop_rate) AS ELITE_RATE,\n    AGG(top_speed_kph) AS TOP_KPH\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\nGROUP BY\n    team\nORDER BY\n    POINTS DESC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        }
+      ]
+    }
+  },
+  "layout": {
+    "overview": {
+      "meta": {
+        "default": true
+      },
+      "positions": {
+        "races-kpi": {
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 2
+        },
+        "fastest-stop-kpi": {
+          "x": 4,
+          "y": 0,
+          "w": 4,
+          "h": 2
+        },
+        "elite-rate-kpi": {
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 2
+        },
+        "cumulative-points": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 4
+        },
+        "points-by-team": {
+          "x": 0,
+          "y": 6,
+          "w": 6,
+          "h": 4
+        },
+        "median-stop": {
+          "x": 6,
+          "y": 6,
+          "w": 6,
+          "h": 4
+        },
+        "compound-stints": {
+          "x": 0,
+          "y": 10,
+          "w": 4,
+          "h": 4
+        },
+        "team-scorecard": {
+          "x": 4,
+          "y": 10,
+          "w": 8,
+          "h": 4
+        }
+      }
+    }
+  },
+  "tabs": [
+    {
+      "tab_id": "overview",
+      "title": "Overview",
+      "tiles": [
+        {
+          "tile_id": "races-kpi",
+          "type": "chart",
+          "title": "Races Analyzed",
+          "description": "Distinct Grands Prix in the current filter.",
+          "datasources": [
+            "ds-races-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 0,
+                  "abbreviate": false,
+                  "deltaColorMode": "increasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "fastest-stop-kpi",
+          "type": "chart",
+          "title": "Fastest Pit Stop",
+          "description": "Quickest stationary pit stop in the current filter (seconds).",
+          "datasources": [
+            "ds-fastest-stop-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 2,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false,
+                  "suffix": " s"
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "elite-rate-kpi",
+          "type": "chart",
+          "title": "Elite Stop Rate",
+          "description": "Share of service pit stops completed in under 2.5 seconds.",
+          "datasources": [
+            "ds-elite-rate-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "percent",
+                  "decimals": 1,
+                  "abbreviate": false,
+                  "deltaColorMode": "increasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "cumulative-points",
+          "type": "chart",
+          "title": "Cumulative Constructor Points",
+          "description": "Running championship points across rounds for the top 5 teams in the filter (or the selected team).",
+          "datasources": [
+            "ds-cumulative-points"
+          ],
+          "spec": {
+            "mark": {
+              "type": "line"
+            },
+            "encoding": {
+              "x": {
+                "field": "RACE_DATE",
+                "type": "temporal",
+                "title": null
+              },
+              "y": {
+                "field": "CUMULATIVE_POINTS",
+                "type": "quantitative",
+                "title": "Points"
+              },
+              "color": {
+                "field": "TEAM_SERIES",
+                "type": "nominal",
+                "title": "Team"
+              },
+              "tooltip": [
+                {
+                  "field": "RACE_DATE",
+                  "type": "temporal"
+                },
+                {
+                  "field": "TEAM_SERIES",
+                  "type": "nominal"
+                },
+                {
+                  "field": "CUMULATIVE_POINTS",
+                  "type": "quantitative",
+                  "format": ",.4~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "points-by-team",
+          "type": "chart",
+          "title": "Constructor Points",
+          "description": "Total constructor championship points.",
+          "datasources": [
+            "ds-points-by-team"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#1f77b4"
+            },
+            "encoding": {
+              "x": {
+                "field": "TEAM",
+                "type": "nominal",
+                "sort": "-y",
+                "title": null
+              },
+              "y": {
+                "field": "POINTS",
+                "type": "quantitative",
+                "title": "Points"
+              },
+              "tooltip": [
+                {
+                  "field": "TEAM",
+                  "type": "nominal"
+                },
+                {
+                  "field": "POINTS",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "median-stop",
+          "type": "chart",
+          "title": "Median Pit Crew Stop Time",
+          "description": "Median stationary stop time across individual tyre-service stops. Lower is better.",
+          "datasources": [
+            "ds-median-stop"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#ff7f0e"
+            },
+            "encoding": {
+              "x": {
+                "field": "TEAM",
+                "type": "nominal",
+                "sort": "y",
+                "title": null
+              },
+              "y": {
+                "field": "MEDIAN_STOP_S",
+                "type": "quantitative",
+                "title": "Median stop (s)"
+              },
+              "tooltip": [
+                {
+                  "field": "TEAM",
+                  "type": "nominal"
+                },
+                {
+                  "field": "MEDIAN_STOP_S",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "compound-stints",
+          "type": "chart",
+          "title": "Race Stints by Compound",
+          "description": "Number of race stints run on each Pirelli compound.",
+          "datasources": [
+            "ds-compound-stints"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#2ca02c"
+            },
+            "encoding": {
+              "x": {
+                "field": "COMPOUND",
+                "type": "nominal",
+                "sort": "-y",
+                "title": null
+              },
+              "y": {
+                "field": "STINTS",
+                "type": "quantitative",
+                "title": "Stints"
+              },
+              "tooltip": [
+                {
+                  "field": "COMPOUND",
+                  "type": "nominal"
+                },
+                {
+                  "field": "STINTS",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "team-scorecard",
+          "type": "table",
+          "title": "Constructor Scorecard",
+          "description": "Per-team points, double-points consistency, and pit crew execution from the sv_f1_constructors metrics.",
+          "datasources": [
+            "ds-team-scorecard"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "TEAM"
+              },
+              {
+                "field": "RACES",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "POINTS",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "PTS_PER_RACE",
+                "format": {
+                  "number": {
+                    "precision": 1,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DOUBLE_PTS_RATE",
+                "format": {
+                  "number": {
+                    "precision": 1,
+                    "thousands_sep": true,
+                    "style": "percent"
+                  }
+                }
+              },
+              {
+                "field": "AVG_STOP_S",
+                "format": {
+                  "number": {
+                    "precision": 2,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "ELITE_RATE",
+                "format": {
+                  "number": {
+                    "precision": 1,
+                    "thousands_sep": true,
+                    "style": "percent"
+                  }
+                }
+              },
+              {
+                "field": "TOP_KPH",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              }
+            ],
+            "sort": [
+              {
+                "field": "POINTS",
+                "direction": "desc"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

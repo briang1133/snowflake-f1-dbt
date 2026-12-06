@@ -54,6 +54,30 @@ models:
       - name: latest_race_date
         data_type: date
 
+  - name: dim_races
+    description: >
+      One row per Grand Prix race session with season, circuit, and circuit-archetype traits.
+      Shared race dimension for the sv_f1_constructors semantic view.
+    config:
+      materialized: table
+    columns:
+      - name: session_key
+        description: Primary key for a Grand Prix race session (OpenF1 session_key).
+        data_tests:
+          - unique
+          - not_null
+      - name: meeting_name
+        description: Grand Prix name, e.g. "Las Vegas Grand Prix".
+        data_tests:
+          - not_null
+      - name: season_year
+        data_tests:
+          - not_null
+      - name: circuit_archetype
+        description: Circuit engineering archetype from circuit_profiles ('unknown' when not profiled).
+        data_tests:
+          - not_null
+
   - name: fct_team_race_performance
     description: >
       Core analytics fact table at one row per racing team per Grand Prix,

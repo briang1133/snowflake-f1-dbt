@@ -22,3 +22,57 @@ ALTER TASK DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY RESUME;
 
 -- Manual run of the whole graph:
 --   EXECUTE TASK DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY;
+
+-- ---------------------------------------------------------------------------------------------
+-- Per-PR CI safety net. ci-cleanup.yml drops a PR's objects when it closes; this daily sweep
+-- catches anything a failed cleanup run left behind. Run as F1_DBT_DEPLOYER (it owns the objects).
+-- ---------------------------------------------------------------------------------------------
+USE ROLE F1_DBT_DEPLOYER;
+
+CREATE OR REPLACE PROCEDURE DBT_DEMO_DATA.F1_CI.DROP_STALE_PR_OBJECTS(MAX_AGE_DAYS INTEGER DEFAULT 7)
+RETURNS VARIANT
+LANGUAGE SQL
+COMMENT = 'Safety net for ci-cleanup.yml: drops F1_PR_<N> schemas and F1_CI.F1_DBT_PR_<N> objects older than MAX_AGE_DAYS'
+EXECUTE AS OWNER
+AS
+$$
+DECLARE
+  dropped ARRAY DEFAULT ARRAY_CONSTRUCT();
+  cutoff TIMESTAMP_LTZ DEFAULT DATEADD('day', -1 * MAX_AGE_DAYS, CURRENT_TIMESTAMP());
+  schemas RESULTSET;
+  projects RESULTSET;
+BEGIN
+  schemas := (
+    SELECT schema_name
+    FROM DBT_DEMO_DATA.INFORMATION_SCHEMA.SCHEMATA
+    WHERE schema_name LIKE 'F1\\_PR\\_%' ESCAPE '\\'
+      AND last_altered < :cutoff
+  );
+  FOR s IN schemas DO
+    EXECUTE IMMEDIATE 'DROP SCHEMA IF EXISTS DBT_DEMO_DATA.' || s.schema_name;
+    dropped := ARRAY_APPEND(dropped, 'schema ' || s.schema_name);
+  END FOR;
+
+  SHOW DBT PROJECTS LIKE 'F1_DBT_PR_%' IN SCHEMA DBT_DEMO_DATA.F1_CI;
+  projects := (
+    SELECT "name" AS name
+    FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))
+    WHERE "updated_on" < :cutoff
+  );
+  FOR p IN projects DO
+    EXECUTE IMMEDIATE 'DROP DBT PROJECT IF EXISTS DBT_DEMO_DATA.F1_CI.' || p.name;
+    dropped := ARRAY_APPEND(dropped, 'dbt project ' || p.name);
+  END FOR;
+
+  RETURN dropped;
+END;
+$$;
+
+CREATE OR ALTER TASK DBT_DEMO_DATA.F1_CI.SWEEP_STALE_PR_OBJECTS
+  WAREHOUSE = SNOWFLAKE_LEARNING_WH
+  SCHEDULE = 'USING CRON 0 6 * * * UTC'
+  COMMENT = 'Daily: drop PR CI schemas/objects untouched for 7+ days (safety net for ci-cleanup.yml)'
+AS
+  CALL DBT_DEMO_DATA.F1_CI.DROP_STALE_PR_OBJECTS(7);
+
+ALTER TASK DBT_DEMO_DATA.F1_CI.SWEEP_STALE_PR_OBJECTS RESUME;
