@@ -69,10 +69,9 @@ jobs:
       - name: Test Snowflake connection
         run: snow connection test -x
 
+      # --dbt-version applies at create time, so the first auto-compile already runs on dbt v2.
       - name: Deploy PR code as the CI tester object (never touches prod)
-        run: |
-          snow dbt deploy "$CI_PROJECT" --source . --default-target ci -x
-          snow sql -x -q "ALTER DBT PROJECT $CI_PROJECT SET DBT_VERSION = '$DBT_VERSION'"
+        run: snow dbt deploy "$CI_PROJECT" --source . --default-target ci --dbt-version "$DBT_VERSION" -x
 
       - name: Check whether prod has state to compare against
         id: state
