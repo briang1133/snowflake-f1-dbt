@@ -27,6 +27,9 @@ GRANT OWNERSHIP ON ALL TABLES IN SCHEMA DBT_DEMO_DATA.F1_DEV TO ROLE F1_DBT_DEPL
 GRANT OWNERSHIP ON ALL VIEWS IN SCHEMA DBT_DEMO_DATA.F1_DEV TO ROLE F1_DBT_DEPLOYER COPY CURRENT GRANTS;
 GRANT OWNERSHIP ON DBT PROJECT DBT_DEMO_DATA.F1.F1_DBT TO ROLE F1_DBT_DEPLOYER COPY CURRENT GRANTS;
 
+-- GitHub sends ID-based subjects (repo:<owner>@<owner_id>/<repo>@<repo_id>:...); copy the exact subject from
+-- a failed "snow connection test" log if the repo is ever renamed or recreated.
+
 -- CI service user: GitHub can only mint its identity for pull request runs of this repo.
 CREATE USER IF NOT EXISTS F1_DBT_CI
   TYPE = SERVICE
@@ -35,7 +38,7 @@ CREATE USER IF NOT EXISTS F1_DBT_CI
   WORKLOAD_IDENTITY = (
     TYPE = OIDC
     ISSUER = 'https://token.actions.githubusercontent.com'
-    SUBJECT = 'repo:briang1133/snowflake-f1-dbt:pull_request'
+    SUBJECT = 'repo:briang1133@19679246/snowflake-f1-dbt@1482110778:pull_request'
   )
   COMMENT = 'snowflake-f1-dbt GitHub Actions CI (pull requests)';
 
@@ -47,7 +50,7 @@ CREATE USER IF NOT EXISTS F1_DBT_CD
   WORKLOAD_IDENTITY = (
     TYPE = OIDC
     ISSUER = 'https://token.actions.githubusercontent.com'
-    SUBJECT = 'repo:briang1133/snowflake-f1-dbt:ref:refs/heads/main'
+    SUBJECT = 'repo:briang1133@19679246/snowflake-f1-dbt@1482110778:ref:refs/heads/main'
   )
   COMMENT = 'snowflake-f1-dbt GitHub Actions CD (main branch)';
 
