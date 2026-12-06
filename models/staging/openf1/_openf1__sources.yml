@@ -24,3 +24,5 @@ sources:
         description: Lap-by-lap timing, sector durations, speed traps, and pit-out flags.
       - name: session_result
         description: Official finishing positions, points scored, and DNF/DNS/DSQ flags.
+      - name: starting_grid
+        description: Grand Prix starting grid per meeting (qualifying position and lap); sprint weekends also include the sprint grid.

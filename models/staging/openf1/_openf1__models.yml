@@ -1,6 +1,24 @@
 version: 2
 
 models:
+  - name: stg_openf1__starting_grid
+    description: Grand Prix starting grid, one row per meeting and driver (sprint grids excluded).
+    columns:
+      - name: grid_id
+        description: Composite primary key (`meeting_key-driver_number`).
+        data_tests:
+          - unique
+          - not_null
+      - name: meeting_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_openf1__meetings')
+                field: meeting_key
+      - name: grid_position
+        description: Starting position (1 = pole).
+
   - name: stg_openf1__meetings
     description: Cleaned Grand Prix weekend metadata from OpenF1.
     columns:

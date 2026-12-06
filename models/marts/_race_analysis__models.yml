@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: int_race_lap_positions
+    description: Running order and gap to the leader at the end of every race lap, from OpenF1 line-crossing timestamps.
+    columns:
+      - name: lap_position_id
+        description: Composite primary key (`session_key-driver_number-lap_number`).
+        data_tests:
+          - unique
+          - not_null
+      - name: position_after_lap
+        description: On-track position when the driver completed the lap (before post-race penalties).
+        data_tests:
+          - not_null
+      - name: gap_to_leader_seconds
+        description: Seconds behind the leader crossing the line at the end of this lap.
+
+  - name: fct_race_win_factors
+    description: >
+      Why the winner won. One row per race and factor comparing the winner with the runner-up.
+      time_gained_s is the winner's estimated advantage over the race in seconds (positive = winner gained).
+      Rows with is_component_of_pace = true (sectors, tyre degradation, top speed, consistency) explain race pace
+      and are not ranked separately.
+    columns:
+      - name: race_factor_id
+        description: Composite primary key (`session_key-factor_key`).
+        data_tests:
+          - unique
+          - not_null
+      - name: session_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_races')
+                field: session_key
+      - name: factor_key
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [grid, start, race_pace, pit_lane, tyre_deg, sector_1, sector_2, sector_3, top_speed, consistency]
+      - name: headline_rank
+        description: 1 = biggest time gain among the headline factors (start, race pace, pit lane). Null for supporting factors.
+
+  - name: fct_race_debrief_narrative
+    description: AI-written technical debrief per race (AI_COMPLETE over fct_race_win_factors). Incremental, one call per new race.
+    columns:
+      - name: session_key
+        data_tests:
+          - unique
+          - not_null

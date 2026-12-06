@@ -40,8 +40,11 @@ PARTITION_KEYS = {
     "pit": "session_key",
     "laps": "session_key",
     "session_result": "session_key",
+    # Grid is published per meeting (rows carry the qualifying session_key), so partition on meeting_key.
+    "starting_grid": "meeting_key",
 }
 PER_SESSION_ENDPOINTS = ["drivers", "stints", "pit", "laps", "session_result"]
+PER_MEETING_ENDPOINTS = ["starting_grid"]
 _last_request = [0.0]
 
 
@@ -145,6 +148,16 @@ def get_loaded_session_keys(session):
     return {int(r[0]) for r in rows if r[0] is not None}
 
 
+def missing_meeting_keys(session, name):
+    """Meetings of loaded race sessions that have no rows yet in a per-meeting raw table."""
+    if not table_exists(session, "sessions"):
+        return set()
+    sql = f"SELECT DISTINCT meeting_key FROM {SCHEMA}.sessions"
+    if table_exists(session, name):
+        sql += f" WHERE meeting_key NOT IN (SELECT DISTINCT meeting_key FROM {SCHEMA}.{name})"
+    return {int(r[0]) for r in session.sql(sql).collect() if r[0] is not None}
+
+
 def load_table(session, name, records, full_refresh):
     records = normalize(records)
     keys = sorted({k for r in records for k in r.keys()})
@@ -205,7 +218,12 @@ def main(session, years, race_limit, session_keys, full_refresh):
     now_utc = datetime.now(timezone.utc)
     loaded = set() if full_refresh else get_loaded_session_keys(session)
     log = []
-    collected = {"meetings": [], "sessions": [], **{ep: [] for ep in PER_SESSION_ENDPOINTS}}
+    collected = {
+        "meetings": [], "sessions": [],
+        **{ep: [] for ep in PER_SESSION_ENDPOINTS},
+        **{ep: [] for ep in PER_MEETING_ENDPOINTS},
+    }
+    loaded_keys = []
     to_load = 0
 
     with requests.Session() as http:
@@ -231,17 +249,32 @@ def main(session, years, race_limit, session_keys, full_refresh):
             collected["meetings"].extend(m for m in meetings if m.get("meeting_key") in mkeys)
             collected["sessions"].extend(targets)
             for s in targets:
+                loaded_keys.append(int(s["session_key"]))
                 for ep in PER_SESSION_ENDPOINTS:
                     collected[ep].extend(fetch_json(http, ep, {"session_key": s["session_key"]}))
+            for mk in sorted(mkeys):
+                for ep in PER_MEETING_ENDPOINTS:
+                    collected[ep].extend(fetch_json(http, ep, {"meeting_key": mk}))
 
-    if to_load == 0:
+        # Backfill per-meeting endpoints for already-loaded races that lack them (e.g. starting_grid
+        # was added after those races were ingested). Meetings OpenF1 has no grid for are retried each run.
+        if not full_refresh and explicit is None:
+            fetched = {int(r["meeting_key"]) for r in collected["starting_grid"] if r.get("meeting_key")}
+            for mk in missing_meeting_keys(session, "starting_grid") - fetched:
+                grid = fetch_json(http, "starting_grid", {"meeting_key": mk})
+                collected["starting_grid"].extend(grid)
+            backfilled = len({r["meeting_key"] for r in collected["starting_grid"]} - fetched)
+            if backfilled:
+                log.append(f"backfilling starting_grid for {backfilled} earlier meeting(s)")
+
+    if to_load == 0 and not collected["starting_grid"]:
         log.append("Already up to date: 0 new sessions to load.")
-        return {"sessions_loaded": 0, "log": log}
+        return {"sessions_loaded": 0, "session_keys": [], "log": log}
 
     for name, records in collected.items():
         if records:
             log.append(load_table(session, name, records, full_refresh))
         else:
             log.append(f"skipped {name} (0 new records)")
-    return {"sessions_loaded": to_load, "log": log}
+    return {"sessions_loaded": to_load, "session_keys": loaded_keys, "log": log}
 $$;

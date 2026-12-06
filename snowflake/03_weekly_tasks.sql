@@ -1,20 +1,40 @@
--- Weekly refresh, replacing the GitHub Actions Monday cron: ingest new races, then rebuild prod.
--- Runs entirely in Snowflake. Owner role needs EXECUTE TASK on the account
--- (GRANT EXECUTE TASK ON ACCOUNT TO ROLE F1_DBT_DEPLOYER;).
+-- Refresh after every completed race: check OpenF1 daily, rebuild prod only when a new race landed.
+-- Runs entirely in Snowflake. Owner role needs EXECUTE TASK on the account and USAGE on the ingest procedure
+-- (GRANT EXECUTE TASK ON ACCOUNT TO ROLE F1_DBT_DEPLOYER;
+--  GRANT USAGE ON PROCEDURE DBT_DEMO_DATA.RAW_OPENF1.INGEST_OPENF1(ARRAY, NUMBER, ARRAY, BOOLEAN) TO ROLE F1_DBT_DEPLOYER;).
+-- On a day with no new race the ingest finds nothing (a few API calls) and the build task exits without
+-- running dbt, so the race analysis dashboard and AI debrief update the morning after each Grand Prix.
 
 CREATE OR ALTER TASK DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY
   WAREHOUSE = SNOWFLAKE_LEARNING_WH
-  SCHEDULE = 'USING CRON 43 12 * * 1 UTC'
-  COMMENT = 'Mondays 12:43 UTC: load newly completed OpenF1 races'
+  SCHEDULE = 'USING CRON 43 12 * * * UTC'
+  COMMENT = 'Daily 12:43 UTC: load newly completed OpenF1 races; returns the number of sessions loaded'
 AS
-  CALL DBT_DEMO_DATA.RAW_OPENF1.INGEST_OPENF1([2025, 2026]);
+  EXECUTE IMMEDIATE $$
+  DECLARE
+    result VARIANT;
+    loaded STRING;
+  BEGIN
+    CALL DBT_DEMO_DATA.RAW_OPENF1.INGEST_OPENF1([2025, 2026]) INTO :result;
+    loaded := COALESCE(result:sessions_loaded::STRING, '0');
+    CALL SYSTEM$SET_RETURN_VALUE(:loaded);
+  END;
+  $$;
 
 CREATE OR ALTER TASK DBT_DEMO_DATA.F1.BUILD_F1_DBT
   WAREHOUSE = SNOWFLAKE_LEARNING_WH
-  COMMENT = 'Rebuild prod f1-dbt models after ingestion'
+  COMMENT = 'Rebuild prod f1-dbt models (incl. race win analysis + AI debrief) when ingestion loaded a new race'
   AFTER DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY
 AS
-  EXECUTE DBT PROJECT DBT_DEMO_DATA.F1.F1_DBT ARGS = 'build --target prod';
+  EXECUTE IMMEDIATE $$
+  BEGIN
+    IF (COALESCE(TRY_TO_NUMBER(SYSTEM$GET_PREDECESSOR_RETURN_VALUE()), 0) = 0) THEN
+      RETURN 'No new race ingested; skipped dbt build.';
+    END IF;
+    EXECUTE DBT PROJECT DBT_DEMO_DATA.F1.F1_DBT ARGS = 'build --target prod';
+    RETURN 'Built prod after new race ingestion.';
+  END;
+  $$;
 
 -- Resume the child first, then the root.
 ALTER TASK DBT_DEMO_DATA.F1.BUILD_F1_DBT RESUME;
