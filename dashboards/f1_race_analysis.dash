@@ -1,0 +1,1238 @@
+{
+  "version": 2,
+  "title": "F1 Race Analysis: Why the Winner Won",
+  "filters": {
+    "race_label": {
+      "label": "Race (empty = latest)",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "query",
+        "datasources": [
+          "ds-race_label-options"
+        ]
+      },
+      "default_values": []
+    }
+  },
+  "datasources": {
+    "ds-race-summary": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "RACE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "RACE_DATE",
+          "type": "DATE"
+        },
+        {
+          "name": "WINNER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "RUNNER_UP",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "MARGIN_S",
+          "type": "FLOAT"
+        },
+        {
+          "name": "GRID",
+          "type": "NUMBER"
+        },
+        {
+          "name": "LAPS_LED",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    w.season_year || ' ' || w.meeting_name AS RACE,\n    w.race_date AS RACE_DATE,\n    w.winner AS WINNER,\n    w.winner_team AS TEAM,\n    w.runner_up || ' (' || w.runner_up_team || ')' AS RUNNER_UP,\n    w.winning_margin_seconds AS MARGIN_S,\n    w.winner_grid_position AS GRID,\n    w.winner_laps_led AS LAPS_LED\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS AS w\nINNER JOIN picked AS p\n    ON w.session_key = p.session_key\nWHERE\n    w.factor_key = 'race_pace'",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-margin-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "FLOAT"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    MAX(w.winning_margin_seconds) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS AS w\nINNER JOIN picked AS p\n    ON w.session_key = p.session_key\nWHERE\n    w.factor_key = 'race_pace'",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-grid-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    MAX(w.winner_grid_position) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS AS w\nINNER JOIN picked AS p\n    ON w.session_key = p.session_key\nWHERE\n    w.factor_key = 'race_pace'",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-laps-led-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    MAX(w.winner_laps_led) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS AS w\nINNER JOIN picked AS p\n    ON w.session_key = p.session_key\nWHERE\n    w.factor_key = 'race_pace'",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-top-factor-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "FLOAT"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    MAX(w.time_gained_s) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS AS w\nINNER JOIN picked AS p\n    ON w.session_key = p.session_key\nWHERE\n    w.headline_rank = 1",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-debrief": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "DEBRIEF",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    n.debrief_markdown AS DEBRIEF\nFROM DBT_DEMO_DATA.F1.FCT_RACE_DEBRIEF_NARRATIVE AS n\nINNER JOIN picked AS p\n    ON n.session_key = p.session_key",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-factors": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "FACTOR",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "KIND",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "RANK",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TIME_GAINED_S",
+          "type": "FLOAT"
+        },
+        {
+          "name": "DELTA",
+          "type": "FLOAT"
+        },
+        {
+          "name": "EVIDENCE",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    w.factor AS FACTOR,\n    IFF(w.is_component_of_pace, 'Pace component', 'Headline factor') AS KIND,\n    w.headline_rank AS RANK,\n    w.time_gained_s AS TIME_GAINED_S,\n    w.factor_value AS DELTA,\n    w.evidence AS EVIDENCE\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS AS w\nINNER JOIN picked AS p\n    ON w.session_key = p.session_key\nORDER BY\n    w.is_component_of_pace,\n    w.headline_rank NULLS LAST,\n    w.factor_key",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-gap": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "LAP",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "GAP_S",
+          "type": "FLOAT"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n),\nfinishers AS (\n    SELECT\n        d.driver_number,\n        d.driver_acronym,\n        d.finish_position\n    FROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\n    INNER JOIN picked AS p\n        ON d.session_key = p.session_key\n    WHERE\n        d.finish_position IS NOT NULL\n)\nSELECT\n    l.lap_number AS LAP,\n    'P' || f.finish_position || ' ' || f.driver_acronym AS DRIVER,\n    l.gap_to_leader_seconds AS GAP_S\nFROM DBT_DEMO_DATA.F1.INT_RACE_LAP_POSITIONS AS l\nINNER JOIN picked AS p\n    ON l.session_key = p.session_key\nINNER JOIN finishers AS f\n    ON l.driver_number = f.driver_number\nWHERE\n    f.finish_position <= 5\n    AND l.gap_to_leader_seconds < 60\nORDER BY\n    LAP,\n    DRIVER",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-positions": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "LAP",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "POSITION",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n),\nfinishers AS (\n    SELECT\n        d.driver_number,\n        d.driver_acronym,\n        d.finish_position\n    FROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\n    INNER JOIN picked AS p\n        ON d.session_key = p.session_key\n    WHERE\n        d.finish_position IS NOT NULL\n)\nSELECT\n    0 AS LAP,\n    'P' || f.finish_position || ' ' || f.driver_acronym AS DRIVER,\n    g.grid_position AS POSITION\nFROM DBT_DEMO_DATA.F1.STG_OPENF1__STARTING_GRID AS g\nINNER JOIN DBT_DEMO_DATA.F1.DIM_RACES AS r\n    ON g.meeting_key = r.meeting_key\nINNER JOIN picked AS p\n    ON r.session_key = p.session_key\nINNER JOIN finishers AS f\n    ON g.driver_number = f.driver_number\nWHERE\n    f.finish_position <= 10\nUNION ALL\nSELECT\n    l.lap_number AS LAP,\n    'P' || f.finish_position || ' ' || f.driver_acronym AS DRIVER,\n    l.position_after_lap AS POSITION\nFROM DBT_DEMO_DATA.F1.INT_RACE_LAP_POSITIONS AS l\nINNER JOIN picked AS p\n    ON l.session_key = p.session_key\nINNER JOIN finishers AS f\n    ON l.driver_number = f.driver_number\nWHERE\n    f.finish_position <= 10\nORDER BY\n    LAP,\n    DRIVER",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-lap-times": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "LAP",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "COMPOUND",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "LAP_S",
+          "type": "FLOAT"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n),\nfinishers AS (\n    SELECT\n        d.driver_number,\n        d.driver_acronym,\n        d.finish_position\n    FROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\n    INNER JOIN picked AS p\n        ON d.session_key = p.session_key\n    WHERE\n        d.finish_position IS NOT NULL\n)\nSELECT\n    l.lap_number AS LAP,\n    'P' || f.finish_position || ' ' || f.driver_acronym AS DRIVER,\n    l.compound AS COMPOUND,\n    l.lap_duration_seconds AS LAP_S\nFROM DBT_DEMO_DATA.F1.FCT_RACE_LAPS AS l\nINNER JOIN picked AS p\n    ON l.session_key = p.session_key\nINNER JOIN finishers AS f\n    ON l.driver_number = f.driver_number\nWHERE\n    f.finish_position <= 2\n    AND l.lap_number > 1\n    AND NOT l.is_pit_out_lap\n    AND l.lap_duration_seconds IS NOT NULL\nQUALIFY\n    l.lap_duration_seconds <= 1.07 * MEDIAN(l.lap_duration_seconds) OVER (PARTITION BY l.driver_number)\nORDER BY\n    LAP,\n    DRIVER",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-sectors": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "POS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "AVG_LAP_S",
+          "type": "FLOAT"
+        },
+        {
+          "name": "LAP_DELTA",
+          "type": "FLOAT"
+        },
+        {
+          "name": "S1_DELTA",
+          "type": "FLOAT"
+        },
+        {
+          "name": "S2_DELTA",
+          "type": "FLOAT"
+        },
+        {
+          "name": "S3_DELTA",
+          "type": "FLOAT"
+        },
+        {
+          "name": "FASTEST_LAP_S",
+          "type": "FLOAT"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    d.finish_position AS POS,\n    d.driver_acronym AS DRIVER,\n    d.team_name AS TEAM,\n    d.avg_clean_lap_seconds AS AVG_LAP_S,\n    d.delta_vs_winner_avg_lap_s AS LAP_DELTA,\n    d.delta_vs_winner_s1_s AS S1_DELTA,\n    d.delta_vs_winner_s2_s AS S2_DELTA,\n    d.delta_vs_winner_s3_s AS S3_DELTA,\n    d.fastest_lap_seconds AS FASTEST_LAP_S\nFROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\nINNER JOIN picked AS p\n    ON d.session_key = p.session_key\nWHERE\n    d.finish_position <= 10\nORDER BY\n    POS",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-speed-trap": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TRAP_KPH",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    'P' || d.finish_position || ' ' || d.driver_acronym AS DRIVER,\n    d.team_name AS TEAM,\n    d.max_speed_trap_kph AS TRAP_KPH\nFROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\nINNER JOIN picked AS p\n    ON d.session_key = p.session_key\nWHERE\n    d.finish_position <= 10\n    AND d.max_speed_trap_kph IS NOT NULL\nORDER BY\n    d.finish_position",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-stints": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "POS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "STINT",
+          "type": "NUMBER"
+        },
+        {
+          "name": "COMPOUND",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "LAPS",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TYRE_AGE",
+          "type": "NUMBER"
+        },
+        {
+          "name": "AVG_LAP_S",
+          "type": "FLOAT"
+        },
+        {
+          "name": "DEG_S_PER_LAP",
+          "type": "FLOAT"
+        },
+        {
+          "name": "DROPOFF_S",
+          "type": "FLOAT"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n),\nfinishers AS (\n    SELECT\n        d.driver_number,\n        d.driver_acronym,\n        d.finish_position\n    FROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\n    INNER JOIN picked AS p\n        ON d.session_key = p.session_key\n    WHERE\n        d.finish_position IS NOT NULL\n)\nSELECT\n    f.finish_position AS POS,\n    s.driver_acronym AS DRIVER,\n    s.stint_number AS STINT,\n    s.compound AS COMPOUND,\n    s.lap_start || '-' || s.lap_end AS LAPS,\n    s.tyre_age_at_start AS TYRE_AGE,\n    s.avg_clean_lap_seconds AS AVG_LAP_S,\n    s.deg_slope_s_per_lap AS DEG_S_PER_LAP,\n    s.stint_pace_dropoff_s AS DROPOFF_S\nFROM DBT_DEMO_DATA.F1.INT_STINT_DEGRADATION AS s\nINNER JOIN picked AS p\n    ON s.session_key = p.session_key\nINNER JOIN finishers AS f\n    ON s.driver_number = f.driver_number\nWHERE\n    f.finish_position <= 5\nORDER BY\n    POS,\n    STINT",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-pit-stops": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "POS",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DRIVER",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "LAP",
+          "type": "NUMBER"
+        },
+        {
+          "name": "STOP_S",
+          "type": "FLOAT"
+        },
+        {
+          "name": "LANE_S",
+          "type": "FLOAT"
+        },
+        {
+          "name": "TIER",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n),\nfinishers AS (\n    SELECT\n        d.driver_number,\n        d.driver_acronym,\n        d.finish_position\n    FROM DBT_DEMO_DATA.F1.FCT_DRIVER_RACE_BREAKDOWN AS d\n    INNER JOIN picked AS p\n        ON d.session_key = p.session_key\n    WHERE\n        d.finish_position IS NOT NULL\n)\nSELECT\n    f.finish_position AS POS,\n    ps.driver_acronym AS DRIVER,\n    ps.lap_number AS LAP,\n    ps.stop_duration_seconds AS STOP_S,\n    ps.lane_duration_seconds AS LANE_S,\n    ps.pit_execution_tier AS TIER\nFROM DBT_DEMO_DATA.F1.INT_TEAM_PIT_STOPS AS ps\nINNER JOIN picked AS p\n    ON ps.session_key = p.session_key\nINNER JOIN finishers AS f\n    ON ps.driver_number = f.driver_number\nWHERE\n    f.finish_position <= 5\nORDER BY\n    LAP,\n    POS",
+      "filter_bindings": [
+        {
+          "filter_id": "race_label"
+        }
+      ]
+    },
+    "ds-race_label-options": {
+      "type": "sql",
+      "sql": "SELECT\n    season_year || ' ' || meeting_name AS RACE_LABEL\nFROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\nGROUP BY\n    season_year,\n    meeting_name\nORDER BY\n    MAX(race_date) DESC"
+    }
+  },
+  "layout": {
+    "why": {
+      "meta": {
+        "default": true
+      },
+      "positions": {
+        "race-summary": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        },
+        "margin-kpi": {
+          "x": 0,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "grid-kpi": {
+          "x": 3,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "laps-led-kpi": {
+          "x": 6,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "top-factor-kpi": {
+          "x": 9,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        "ai-debrief": {
+          "x": 0,
+          "y": 4,
+          "w": 7,
+          "h": 6
+        },
+        "factor-chart": {
+          "x": 7,
+          "y": 4,
+          "w": 5,
+          "h": 6
+        },
+        "factor-evidence": {
+          "x": 0,
+          "y": 10,
+          "w": 12,
+          "h": 4
+        },
+        "gap-chart": {
+          "x": 0,
+          "y": 14,
+          "w": 12,
+          "h": 5
+        }
+      }
+    },
+    "detail": {
+      "meta": {},
+      "positions": {
+        "position-chart": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 5
+        },
+        "lap-time-chart": {
+          "x": 0,
+          "y": 5,
+          "w": 12,
+          "h": 4
+        },
+        "sector-table": {
+          "x": 0,
+          "y": 9,
+          "w": 7,
+          "h": 4
+        },
+        "speed-trap-chart": {
+          "x": 7,
+          "y": 9,
+          "w": 5,
+          "h": 4
+        },
+        "stint-table": {
+          "x": 0,
+          "y": 13,
+          "w": 7,
+          "h": 5
+        },
+        "pit-table": {
+          "x": 7,
+          "y": 13,
+          "w": 5,
+          "h": 5
+        }
+      }
+    }
+  },
+  "tabs": [
+    {
+      "tab_id": "why",
+      "title": "Why they won",
+      "tiles": [
+        {
+          "tile_id": "race-summary",
+          "type": "table",
+          "title": "Race result",
+          "description": "Selected race (latest race when the Race filter is empty): winner, runner-up, margin, grid slot and laps led.",
+          "datasources": [
+            "ds-race-summary"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "RACE"
+              },
+              {
+                "field": "RACE_DATE",
+                "format": {
+                  "date": {
+                    "date_format": "ISO_DATE"
+                  }
+                }
+              },
+              {
+                "field": "WINNER"
+              },
+              {
+                "field": "TEAM"
+              },
+              {
+                "field": "RUNNER_UP"
+              },
+              {
+                "field": "MARGIN_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "GRID",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "LAPS_LED",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "tile_id": "margin-kpi",
+          "type": "chart",
+          "title": "Winning Margin (s)",
+          "description": "Gap from the winner to P2 at the flag, in seconds.",
+          "datasources": [
+            "ds-margin-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 3,
+                  "abbreviate": false,
+                  "deltaColorMode": "increasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "grid-kpi",
+          "type": "chart",
+          "title": "Winner Grid Slot",
+          "description": "Winner's starting position (1 = pole).",
+          "datasources": [
+            "ds-grid-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 0,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "laps-led-kpi",
+          "type": "chart",
+          "title": "Laps Led by Winner",
+          "description": "Laps the winner completed in the lead (on-track order).",
+          "datasources": [
+            "ds-laps-led-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 0,
+                  "abbreviate": false,
+                  "deltaColorMode": "increasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "top-factor-kpi",
+          "type": "chart",
+          "title": "Biggest Gain (s)",
+          "description": "Seconds the winner gained on P2 from the #1 headline factor.",
+          "datasources": [
+            "ds-top-factor-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 2,
+                  "abbreviate": false,
+                  "deltaColorMode": "increasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "ai-debrief",
+          "type": "table",
+          "title": "Race engineer debrief (AI)",
+          "description": "Written by AI_COMPLETE from the win factors once per race, when the race is first built. Check numbers against the factor table.",
+          "datasources": [
+            "ds-debrief"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "DEBRIEF"
+              }
+            ]
+          }
+        },
+        {
+          "tile_id": "factor-chart",
+          "type": "chart",
+          "title": "Time gained on P2 by factor (s)",
+          "description": "Winner's advantage over the runner-up in seconds over the race (positive = winner gained). Pace components (tyre wear) are part of race pace, not extra time.",
+          "datasources": [
+            "ds-factors"
+          ],
+          "spec": {
+            "transform": [
+              {
+                "filter": "datum.TIME_GAINED_S != null"
+              }
+            ],
+            "mark": {
+              "type": "bar"
+            },
+            "encoding": {
+              "y": {
+                "field": "FACTOR",
+                "type": "nominal",
+                "sort": "-x",
+                "title": null
+              },
+              "x": {
+                "field": "TIME_GAINED_S",
+                "type": "quantitative",
+                "title": "Seconds gained by winner"
+              },
+              "color": {
+                "field": "KIND",
+                "type": "nominal",
+                "title": null
+              },
+              "tooltip": [
+                {
+                  "field": "FACTOR",
+                  "type": "nominal"
+                },
+                {
+                  "field": "TIME_GAINED_S",
+                  "type": "quantitative",
+                  "format": ",.2f"
+                },
+                {
+                  "field": "EVIDENCE",
+                  "type": "nominal"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "factor-evidence",
+          "type": "table",
+          "title": "Win factors and evidence (winner vs runner-up)",
+          "description": "Headline factors are ranked by time gained; pace components explain the race-pace number. DELTA units: s/lap for pace and sectors, positions for grid and start, km/h for top speed.",
+          "datasources": [
+            "ds-factors"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "RANK",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "FACTOR"
+              },
+              {
+                "field": "KIND"
+              },
+              {
+                "field": "TIME_GAINED_S",
+                "format": {
+                  "number": {
+                    "precision": 2,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DELTA",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "EVIDENCE"
+              }
+            ]
+          }
+        },
+        {
+          "tile_id": "gap-chart",
+          "type": "chart",
+          "title": "Gap to leader by lap, top 5 finishers (s)",
+          "description": "Seconds behind the race leader at the end of each lap, from line-crossing times. Jumps are pit stops; gaps over 60 s are hidden.",
+          "datasources": [
+            "ds-gap"
+          ],
+          "spec": {
+            "mark": {
+              "type": "line"
+            },
+            "encoding": {
+              "x": {
+                "field": "LAP",
+                "type": "quantitative",
+                "title": "Lap"
+              },
+              "y": {
+                "field": "GAP_S",
+                "type": "quantitative",
+                "title": "Gap to leader (s)"
+              },
+              "color": {
+                "field": "DRIVER",
+                "type": "nominal",
+                "title": "Finisher"
+              },
+              "tooltip": [
+                {
+                  "field": "LAP",
+                  "type": "quantitative"
+                },
+                {
+                  "field": "DRIVER",
+                  "type": "nominal"
+                },
+                {
+                  "field": "GAP_S",
+                  "type": "quantitative",
+                  "format": ",.3f"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "tab_id": "detail",
+      "title": "Race telemetry",
+      "tiles": [
+        {
+          "tile_id": "position-chart",
+          "type": "chart",
+          "title": "Running order by lap, top 10 finishers",
+          "description": "Lap 0 is the starting grid. On-track order at the end of each lap (before post-race penalties).",
+          "datasources": [
+            "ds-positions"
+          ],
+          "spec": {
+            "mark": {
+              "type": "line"
+            },
+            "encoding": {
+              "x": {
+                "field": "LAP",
+                "type": "quantitative",
+                "title": "Lap"
+              },
+              "y": {
+                "field": "POSITION",
+                "type": "quantitative",
+                "title": "Position",
+                "scale": {
+                  "reverse": true,
+                  "domain": [
+                    1,
+                    20
+                  ]
+                }
+              },
+              "color": {
+                "field": "DRIVER",
+                "type": "nominal",
+                "title": "Finisher"
+              },
+              "tooltip": [
+                {
+                  "field": "LAP",
+                  "type": "quantitative"
+                },
+                {
+                  "field": "DRIVER",
+                  "type": "nominal"
+                },
+                {
+                  "field": "POSITION",
+                  "type": "quantitative"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "lap-time-chart",
+          "type": "chart",
+          "title": "Lap times: winner vs runner-up (s)",
+          "description": "Green-flag laps only (pit out-laps, lap 1 and laps more than 7% off the driver's median removed). Look for tyre drop-off and undercut laps.",
+          "datasources": [
+            "ds-lap-times"
+          ],
+          "spec": {
+            "mark": {
+              "type": "line"
+            },
+            "encoding": {
+              "x": {
+                "field": "LAP",
+                "type": "quantitative",
+                "title": "Lap"
+              },
+              "y": {
+                "field": "LAP_S",
+                "type": "quantitative",
+                "title": "Lap time (s)",
+                "scale": {
+                  "zero": false
+                }
+              },
+              "color": {
+                "field": "DRIVER",
+                "type": "nominal",
+                "title": null
+              },
+              "tooltip": [
+                {
+                  "field": "LAP",
+                  "type": "quantitative"
+                },
+                {
+                  "field": "DRIVER",
+                  "type": "nominal"
+                },
+                {
+                  "field": "COMPOUND",
+                  "type": "nominal"
+                },
+                {
+                  "field": "LAP_S",
+                  "type": "quantitative",
+                  "format": ",.3f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "sector-table",
+          "type": "table",
+          "title": "Pace and sector deltas to the winner, top 10 (s/lap)",
+          "description": "Average clean-lap time and per-sector deltas to the winner (positive = slower than the winner). OpenF1 sector timing can shift time between sectors; the lap delta is the reliable total.",
+          "datasources": [
+            "ds-sectors"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "POS",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DRIVER"
+              },
+              {
+                "field": "TEAM"
+              },
+              {
+                "field": "AVG_LAP_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "LAP_DELTA",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "S1_DELTA",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "S2_DELTA",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "S3_DELTA",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "FASTEST_LAP_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "tile_id": "speed-trap-chart",
+          "type": "chart",
+          "title": "Top speed trap, top 10 finishers (km/h)",
+          "description": "Highest speed-trap reading in the race. Higher usually means lower drag or a tow.",
+          "datasources": [
+            "ds-speed-trap"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar"
+            },
+            "encoding": {
+              "y": {
+                "field": "DRIVER",
+                "type": "nominal",
+                "sort": null,
+                "title": null
+              },
+              "x": {
+                "field": "TRAP_KPH",
+                "type": "quantitative",
+                "title": "km/h",
+                "scale": {
+                  "zero": false
+                }
+              },
+              "color": {
+                "field": "TEAM",
+                "type": "nominal",
+                "title": "Team"
+              },
+              "tooltip": [
+                {
+                  "field": "DRIVER",
+                  "type": "nominal"
+                },
+                {
+                  "field": "TEAM",
+                  "type": "nominal"
+                },
+                {
+                  "field": "TRAP_KPH",
+                  "type": "quantitative"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "stint-table",
+          "type": "table",
+          "title": "Tyre stints, top 5 finishers",
+          "description": "Degradation is the fuel-corrected slope in seconds lost per lap (lower is better); drop-off compares the last 3 and first 3 clean laps of the stint.",
+          "datasources": [
+            "ds-stints"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "POS",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DRIVER"
+              },
+              {
+                "field": "STINT",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "COMPOUND"
+              },
+              {
+                "field": "LAPS"
+              },
+              {
+                "field": "TYRE_AGE",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "AVG_LAP_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DEG_S_PER_LAP",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DROPOFF_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "tile_id": "pit-table",
+          "type": "table",
+          "title": "Pit stops, top 5 finishers",
+          "description": "Stationary stop time and total pit-lane time per visit, in lap order (spot the undercut).",
+          "datasources": [
+            "ds-pit-stops"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "LAP",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "POS",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "DRIVER"
+              },
+              {
+                "field": "STOP_S",
+                "format": {
+                  "number": {
+                    "precision": 2,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "LANE_S",
+                "format": {
+                  "number": {
+                    "precision": 2,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "TIER"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

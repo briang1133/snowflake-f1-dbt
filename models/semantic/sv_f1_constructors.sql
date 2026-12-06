@@ -19,7 +19,13 @@ TABLES (
   pit_stops AS {{ ref('int_team_pit_stops') }} PRIMARY KEY (pit_stop_id)
     COMMENT = 'One row per pit lane visit',
   stints AS {{ ref('int_stint_degradation') }} PRIMARY KEY (stint_id)
-    COMMENT = 'One row per driver tyre stint with fuel-corrected degradation'
+    COMMENT = 'One row per driver tyre stint with fuel-corrected degradation',
+  win_factors AS {{ ref('fct_race_win_factors') }} PRIMARY KEY (race_factor_id)
+    WITH SYNONYMS = ('why the winner won', 'race win analysis', 'winning factors')
+    COMMENT = 'One row per Grand Prix and factor explaining why the winner beat the runner-up (P2)',
+  race_debrief AS {{ ref('fct_race_debrief_narrative') }} PRIMARY KEY (session_key)
+    WITH SYNONYMS = ('race report', 'race summary', 'post-race debrief')
+    COMMENT = 'One row per Grand Prix: AI-written technical debrief of why the winner won'
 )
 RELATIONSHIPS (
   team_race_to_races AS team_race (session_key) REFERENCES races,
@@ -31,7 +37,9 @@ RELATIONSHIPS (
   pit_stops_to_races AS pit_stops (session_key) REFERENCES races,
   pit_stops_to_teams AS pit_stops (team_name) REFERENCES teams,
   stints_to_races AS stints (session_key) REFERENCES races,
-  stints_to_teams AS stints (team_name) REFERENCES teams
+  stints_to_teams AS stints (team_name) REFERENCES teams,
+  win_factors_to_races AS win_factors (session_key) REFERENCES races,
+  race_debrief_to_races AS race_debrief (session_key) REFERENCES races
 )
 FACTS (
   team_race.team_points_scored AS team_race.team_points_scored,
@@ -48,7 +56,14 @@ FACTS (
     COMMENT = 'Stationary pit stop time in seconds (car stopped, tyres changed)',
   debrief.car_pace_deficit_pct AS debrief.car_pace_deficit_pct,
   debrief.avg_deg_slope_s_per_lap AS debrief.avg_deg_slope_s_per_lap COMMENT = 'Team mean fuel-corrected degradation slope in that race (seconds per lap)',
-  stints.deg_slope_s_per_lap AS stints.deg_slope_s_per_lap
+  stints.deg_slope_s_per_lap AS stints.deg_slope_s_per_lap,
+  win_factors.time_gained_s AS win_factors.time_gained_s
+    WITH SYNONYMS = ('time gained', 'advantage seconds')
+    COMMENT = 'Winner''s estimated advantage over the runner-up from this factor, in seconds over the race (positive = winner gained)',
+  win_factors.factor_value AS win_factors.factor_value
+    COMMENT = 'Raw factor delta (winner vs runner-up), units depend on the factor: s/lap, positions, km/h, s',
+  win_factors.headline_rank AS win_factors.headline_rank
+    COMMENT = '1 = most decisive headline factor (start, race pace, pit lane); NULL for supporting factors'
 )
 DIMENSIONS (
   races.season AS races.season_year WITH SYNONYMS = ('year', 'season year') COMMENT = 'Championship season, e.g. 2025 or 2026',
@@ -79,7 +94,16 @@ DIMENSIONS (
   debrief.debrief_race_date AS debrief.race_date COMMENT = 'Race day of the debrief entry (use for per-race trends of debrief metrics)',
   debrief.lead_driver_code AS debrief.lead_driver_acronym COMMENT = 'Faster of the two team drivers in that race',
   debrief.car_pace_rank AS debrief.car_pace_rank COMMENT = 'Team car pace rank in the race (1 = fastest car)',
-  debrief.primary_focus_area AS debrief.primary_focus_area WITH SYNONYMS = ('focus area', 'priority', 'debrief diagnosis')
+  debrief.primary_focus_area AS debrief.primary_focus_area WITH SYNONYMS = ('focus area', 'priority', 'debrief diagnosis'),
+  win_factors.factor AS win_factors.factor WITH SYNONYMS = ('reason', 'win reason', 'deciding factor')
+    COMMENT = 'Qualifying & grid, Start & lap 1, Race pace (clean laps), Pit lane time, Tyre degradation, Sector 1-3, Top speed, Consistency',
+  win_factors.is_component_of_pace AS win_factors.is_component_of_pace
+    COMMENT = 'True for sector, tyre, top-speed and consistency rows, which explain race pace and must not be added to it',
+  win_factors.evidence AS win_factors.evidence COMMENT = 'Human-readable numbers backing the factor (winner vs runner-up)',
+  win_factors.race_winner AS win_factors.winner COMMENT = 'Race winner (driver full name)',
+  win_factors.race_runner_up AS win_factors.runner_up WITH SYNONYMS = ('P2', 'second place') COMMENT = 'Runner-up (driver full name)',
+  race_debrief.debrief_markdown AS race_debrief.debrief_markdown WITH SYNONYMS = ('race debrief text', 'race analysis')
+    COMMENT = 'AI-written markdown explaining why the winner won; return as-is when asked why someone won a race'
 )
 METRICS (
   team_race.team_points AS SUM(team_race.team_points_scored) WITH SYNONYMS = ('constructor points', 'championship points', 'points')
@@ -125,10 +149,12 @@ METRICS (
     COMMENT = 'Speed-trap delta vs. field average (positive = lower drag / higher top speed)',
   debrief.total_purple_mini_sectors AS SUM(debrief.total_purple_mini_sectors) WITH SYNONYMS = ('purple sectors'),
   debrief.avg_team_points AS AVG(debrief.team_points_scored) COMMENT = 'Mean constructor points per Grand Prix entry (debrief grain)',
-  debrief.debrief_entries AS COUNT(debrief.team_race_id) COMMENT = 'Number of team race entries with a post-race debrief'
+  debrief.debrief_entries AS COUNT(debrief.team_race_id) COMMENT = 'Number of team race entries with a post-race debrief',
+  win_factors.total_time_gained_s AS SUM(win_factors.time_gained_s)
+    COMMENT = 'Sum of time gained across factors; only meaningful filtered to is_component_of_pace = FALSE'
 )
 COMMENT = 'Formula 1 constructor and driver analytics for the 2025-2026 seasons (OpenF1): points, results, pit crew execution, tyre strategy and degradation, car pace, and teammate benchmarks'
-AI_SQL_GENERATION 'Season means races.season. "Points" means constructor points (team_race.team_points) unless the question names a driver. Pit stop time means stationary stop time; for individual stops filter pit_stops.is_service_stop = TRUE. Lower is better for pit stop times, pace deficit, degradation, teammate spread, and finish position. Pace deficit values are fractions (0.01 = 1%). Round seconds to 2 decimals and percentages to 1 decimal place. Grand Prix names end in "Grand Prix" (e.g. "Las Vegas Grand Prix"); match them with ILIKE.'
+AI_SQL_GENERATION 'Season means races.season. "Points" means constructor points (team_race.team_points) unless the question names a driver. Pit stop time means stationary stop time; for individual stops filter pit_stops.is_service_stop = TRUE. Lower is better for pit stop times, pace deficit, degradation, teammate spread, and finish position. Pace deficit values are fractions (0.01 = 1%). Round seconds to 2 decimals and percentages to 1 decimal place. Grand Prix names end in "Grand Prix" (e.g. "Las Vegas Grand Prix"); match them with ILIKE. For "why did X win" questions return race_debrief.debrief_markdown plus win_factors rows (factor, time_gained_s, evidence) ordered by headline_rank NULLS LAST; never sum time_gained_s across rows where is_component_of_pace is TRUE.'
 AI_VERIFIED_QUERIES (
   constructor_standings_2026 AS (
     QUESTION 'What are the 2026 constructor standings?'
@@ -152,6 +178,11 @@ AI_VERIFIED_QUERIES (
   tyre_deg_high_downforce_street AS (
     QUESTION 'Which constructor has the worst tyre degradation on high-downforce street circuits?'
     SQL 'SELECT d.team_name, ROUND(AVG(d.avg_deg_slope_s_per_lap), 4) AS avg_tyre_deg_slope FROM __debrief AS d JOIN __races AS r ON d.session_key = r.session_key WHERE r.circuit_archetype = ''high_downforce_street'' AND d.avg_deg_slope_s_per_lap IS NOT NULL GROUP BY d.team_name ORDER BY avg_tyre_deg_slope DESC NULLS LAST'
+  ),
+  why_winner_won_las_vegas_2026 AS (
+    QUESTION 'Why did the winner win the 2026 Las Vegas Grand Prix?'
+    ONBOARDING_QUESTION TRUE
+    SQL 'SELECT wf.winner, wf.runner_up, wf.factor, wf.headline_rank, wf.time_gained_s, wf.evidence, rd.debrief_markdown FROM __win_factors AS wf JOIN __races AS r ON wf.session_key = r.session_key JOIN __race_debrief AS rd ON r.session_key = rd.session_key WHERE r.season = 2026 AND r.grand_prix ILIKE ''%Las Vegas%'' ORDER BY wf.headline_rank ASC NULLS LAST, wf.factor'
   ),
   elite_pit_stop_rate_by_season AS (
     QUESTION 'What is each team''s elite pit stop rate by season?'
