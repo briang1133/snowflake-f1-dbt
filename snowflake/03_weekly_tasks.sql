@@ -1,0 +1,24 @@
+-- Weekly refresh, replacing the GitHub Actions Monday cron: ingest new races, then rebuild prod.
+-- Runs entirely in Snowflake. Owner role needs EXECUTE TASK on the account
+-- (GRANT EXECUTE TASK ON ACCOUNT TO ROLE F1_DBT_DEPLOYER;).
+
+CREATE OR ALTER TASK DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY
+  WAREHOUSE = SNOWFLAKE_LEARNING_WH
+  SCHEDULE = 'USING CRON 43 12 * * 1 UTC'
+  COMMENT = 'Mondays 12:43 UTC: load newly completed OpenF1 races'
+AS
+  CALL DBT_DEMO_DATA.RAW_OPENF1.INGEST_OPENF1([2025, 2026]);
+
+CREATE OR ALTER TASK DBT_DEMO_DATA.F1.BUILD_F1_DBT
+  WAREHOUSE = SNOWFLAKE_LEARNING_WH
+  COMMENT = 'Rebuild prod f1-dbt models after ingestion'
+  AFTER DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY
+AS
+  EXECUTE DBT PROJECT DBT_DEMO_DATA.F1.F1_DBT ARGS = 'build --target prod';
+
+-- Resume the child first, then the root.
+ALTER TASK DBT_DEMO_DATA.F1.BUILD_F1_DBT RESUME;
+ALTER TASK DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY RESUME;
+
+-- Manual run of the whole graph:
+--   EXECUTE TASK DBT_DEMO_DATA.F1.INGEST_OPENF1_WEEKLY;

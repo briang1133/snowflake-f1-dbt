@@ -1,0 +1,693 @@
+version: 2
+
+models:
+  - name: metricflow_time_spine
+    description: Daily calendar time spine powering dbt Semantic Layer / MetricFlow time-based queries.
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        description: Calendar date at daily granularity.
+        granularity: day
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_teams
+    description: One row per Formula 1 racing team (constructor) with branding and season roster summary.
+    config:
+      contract:
+        enforced: true
+    semantic_model:
+      enabled: true
+    columns:
+      - name: team_name
+        description: Primary key for a Formula 1 racing team.
+        data_type: varchar
+        entity:
+          type: primary
+          name: team
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: team_colour_hex
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: races_entered
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: distinct_drivers_used
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: driver_roster
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: first_race_date
+        data_type: date
+      - name: latest_race_date
+        data_type: date
+
+  - name: fct_team_race_performance
+    description: >
+      Core analytics fact table at one row per racing team per Grand Prix,
+      combining championship points, reliability, pit crew execution, tire
+      strategy, and clean-air pace.
+    config:
+      contract:
+        enforced: true
+    semantic_model:
+      enabled: true
+    agg_time_dimension: race_date
+    columns:
+      - name: team_race_id
+        description: Primary key (`session_key-team_name`).
+        data_type: varchar
+        entity:
+          type: primary
+          name: team_race
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: session_key
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: meeting_key
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: meeting_name
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: circuit_short_name
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: country_name
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: season_year
+        data_type: integer
+        dimension:
+          type: categorical
+      - name: race_date
+        data_type: date
+        dimension:
+          type: time
+        granularity: day
+        constraints:
+          - type: not_null
+      - name: team_name
+        data_type: varchar
+        entity:
+          type: foreign
+          name: team
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_teams')
+                field: team_name
+      - name: team_colour_hex
+        data_type: varchar
+      - name: drivers_started
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: drivers_classified
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: dnf_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: dsq_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: team_points_scored
+        data_type: double
+        constraints:
+          - type: not_null
+      - name: best_finish_position
+        data_type: integer
+      - name: avg_finish_position
+        data_type: double
+      - name: is_double_points_finish
+        data_type: boolean
+        constraints:
+          - type: not_null
+      - name: service_pit_stops
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_stop_duration_seconds
+        data_type: double
+      - name: fastest_stop_duration_seconds
+        data_type: double
+      - name: avg_lane_duration_seconds
+        data_type: double
+      - name: elite_stop_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: slow_or_issue_stop_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: had_race_fastest_stop
+        data_type: boolean
+        constraints:
+          - type: not_null
+      - name: total_stints
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: distinct_compounds_used
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_stint_laps
+        data_type: double
+      - name: fresh_tyre_stints
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_clean_lap_seconds
+        data_type: double
+      - name: fastest_team_lap_seconds
+        data_type: double
+      - name: max_speed_trap_kph
+        data_type: integer
+      - name: compounds_used
+        data_type: varchar
+        dimension:
+          type: categorical
+    metrics:
+      - name: team_points
+        description: Total championship points scored by a racing team.
+        label: Team Points
+        type: simple
+        agg: sum
+        expr: team_points_scored
+      - name: races_run
+        description: Number of Grand Prix team entries.
+        label: Races Run
+        type: simple
+        agg: count
+        expr: team_race_id
+      - name: double_points_races
+        description: Races where both cars from the team finished in the points.
+        label: Double-Points Races
+        type: simple
+        agg: sum
+        expr: "case when is_double_points_finish then 1 else 0 end"
+      - name: total_service_pit_stops
+        description: Total stationary tire-service pit stops completed.
+        label: Service Pit Stops
+        type: simple
+        agg: sum
+        expr: service_pit_stops
+      - name: total_elite_pit_stops
+        description: Total pit stops completed in under 2.5 seconds stationary.
+        label: Elite Pit Stops (<2.5s)
+        type: simple
+        agg: sum
+        expr: elite_stop_count
+      - name: avg_pit_stop_seconds
+        description: Mean stationary pit stop duration in seconds.
+        label: Avg Pit Stop (s)
+        type: simple
+        agg: average
+        expr: avg_stop_duration_seconds
+      - name: total_dnfs
+        description: Total Did Not Finish retirements.
+        label: Total DNFs
+        type: simple
+        agg: sum
+        expr: dnf_count
+      - name: fastest_stop_awards
+        description: Number of Grands Prix where the team recorded the fastest pit stop.
+        label: Fastest Pit Stop Awards
+        type: simple
+        agg: sum
+        expr: "case when had_race_fastest_stop then 1 else 0 end"
+
+  - name: fct_race_laps
+    description: >
+      Microbatch incremental fact table of individual race laps enriched with
+      team, driver, circuit, and active tire compound, partitioned monthly by
+      lap_started_at for fast atomic backfills.
+    columns:
+      - name: lap_id
+        description: Primary key (`session_key-driver_number-lap_number`).
+        data_tests:
+          - unique
+          - not_null
+      - name: lap_started_at
+        data_tests:
+          - not_null
+      - name: team_name
+        data_tests:
+          - not_null
+
+  - name: fct_driver_race_breakdown
+    description: >
+      One row per driver per Grand Prix combining finishing results, clean-air
+      pace, sector averages (S1/S2/S3), speed trap, pit stop execution, tire
+      strategy, and winner-vs-runner-up deltas to explain why each race was won.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: driver_race_id
+        description: Primary key (`session_key-driver_number`).
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: session_key
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: meeting_key
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: meeting_name
+        data_type: varchar
+      - name: circuit_short_name
+        data_type: varchar
+      - name: country_name
+        data_type: varchar
+      - name: season_year
+        data_type: integer
+      - name: race_date
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: driver_number
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: driver_acronym
+        data_type: varchar
+      - name: driver_full_name
+        data_type: varchar
+      - name: team_name
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: team_colour_hex
+        data_type: varchar
+      - name: finish_position
+        data_type: integer
+      - name: is_winner
+        data_type: boolean
+        constraints:
+          - type: not_null
+      - name: laps_completed
+        data_type: integer
+      - name: points_scored
+        data_type: double
+        constraints:
+          - type: not_null
+      - name: is_dnf
+        data_type: boolean
+        constraints:
+          - type: not_null
+      - name: is_dns
+        data_type: boolean
+        constraints:
+          - type: not_null
+      - name: is_dsq
+        data_type: boolean
+        constraints:
+          - type: not_null
+      - name: gap_to_leader_seconds
+        data_type: double
+      - name: winning_margin_seconds
+        data_type: double
+      - name: clean_lap_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_clean_lap_seconds
+        data_type: double
+      - name: fastest_lap_seconds
+        data_type: double
+      - name: avg_sector_1_seconds
+        data_type: double
+      - name: avg_sector_2_seconds
+        data_type: double
+      - name: avg_sector_3_seconds
+        data_type: double
+      - name: max_speed_trap_kph
+        data_type: integer
+      - name: pit_stop_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: service_pit_stops
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_stop_duration_seconds
+        data_type: double
+      - name: fastest_stop_duration_seconds
+        data_type: double
+      - name: total_pit_lane_seconds
+        data_type: double
+      - name: stint_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: tyre_strategy
+        data_type: varchar
+      - name: compounds_used
+        data_type: varchar
+      - name: delta_vs_winner_avg_lap_s
+        data_type: double
+      - name: delta_vs_winner_s1_s
+        data_type: double
+      - name: delta_vs_winner_s2_s
+        data_type: double
+      - name: delta_vs_winner_s3_s
+        data_type: double
+      - name: delta_vs_winner_pit_lane_s
+        data_type: double
+      - name: winner_vs_p2_avg_lap_s
+        data_type: double
+      - name: winner_vs_p2_s1_s
+        data_type: double
+      - name: winner_vs_p2_s2_s
+        data_type: double
+      - name: winner_vs_p2_s3_s
+        data_type: double
+      - name: winner_vs_p2_pit_lane_s
+        data_type: double
+
+  - name: fct_team_debrief
+    description: >
+      Team Principal post-race debrief fact table at one row per constructor per
+      Grand Prix, uniting all four engineering pillars: Car Pace & Aero Profile,
+      Fuel-Corrected Tire Degradation, Driver Spread & Consistency, and Pit Wall
+      Operations, enriched with circuit archetypes and Pirelli C-specs.
+    config:
+      contract:
+        enforced: true
+    semantic_model:
+      enabled: true
+    agg_time_dimension: race_date
+    columns:
+      - name: team_race_id
+        description: Primary key (`session_key-team_name`).
+        data_type: varchar
+        entity:
+          type: primary
+          name: team_debrief
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: session_key
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: meeting_key
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: meeting_name
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: circuit_short_name
+        data_type: varchar
+        dimension:
+          type: categorical
+      - name: circuit_archetype
+        data_type: varchar
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+      - name: downforce_level
+        data_type: varchar
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+      - name: tyre_deg_severity
+        data_type: varchar
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+      - name: overtaking_difficulty
+        data_type: varchar
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+      - name: pirelli_hard_spec
+        data_type: varchar
+      - name: pirelli_medium_spec
+        data_type: varchar
+      - name: pirelli_soft_spec
+        data_type: varchar
+      - name: season_year
+        data_type: integer
+        dimension:
+          type: categorical
+      - name: race_date
+        data_type: date
+        dimension:
+          type: time
+        granularity: day
+        constraints:
+          - type: not_null
+      - name: team_name
+        data_type: varchar
+        entity:
+          type: foreign
+          name: team
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_teams')
+                field: team_name
+      - name: team_colour_hex
+        data_type: varchar
+      - name: team_points_scored
+        data_type: double
+        constraints:
+          - type: not_null
+      - name: best_finish_position
+        data_type: integer
+      - name: dnf_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: service_pit_stops
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_stop_duration_seconds
+        data_type: double
+      - name: slow_or_issue_stop_count
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: pit_stop_delta_vs_best_team_s
+        data_type: double
+      - name: avg_pit_transit_seconds
+        data_type: double
+      - name: avg_in_lap_delta_s
+        data_type: double
+      - name: avg_out_lap_delta_s
+        data_type: double
+      - name: car_pace_rank
+        data_type: integer
+      - name: car_pace_deficit_s
+        data_type: double
+      - name: car_pace_deficit_pct
+        data_type: double
+      - name: avg_i1_speed_kph
+        data_type: double
+      - name: avg_i2_speed_kph
+        data_type: double
+      - name: avg_speed_trap_kph
+        data_type: double
+      - name: max_speed_trap_kph
+        data_type: integer
+      - name: speed_trap_delta_vs_field_kph
+        data_type: double
+      - name: total_purple_mini_sectors
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: measured_deg_stints
+        data_type: integer
+        constraints:
+          - type: not_null
+      - name: avg_deg_slope_s_per_lap
+        data_type: double
+      - name: deg_delta_vs_field_s_per_lap
+        data_type: double
+      - name: hard_deg_slope_s_per_lap
+        data_type: double
+      - name: medium_deg_slope_s_per_lap
+        data_type: double
+      - name: soft_deg_slope_s_per_lap
+        data_type: double
+      - name: avg_stint_dropoff_s
+        data_type: double
+      - name: lead_driver_acronym
+        data_type: varchar
+      - name: second_driver_acronym
+        data_type: varchar
+      - name: teammate_pace_spread_s
+        data_type: double
+      - name: avg_driver_consistency_iqr_s
+        data_type: double
+      - name: primary_focus_area
+        data_type: varchar
+        dimension:
+          type: categorical
+        constraints:
+          - type: not_null
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - Pit / Reliability Execution
+                  - Car Pace Deficit
+                  - High Tire Degradation
+                  - Driver Pace Spread
+                  - Benchmark Execution
+    metrics:
+      - name: avg_car_pace_deficit_pct
+        description: Mean fuel-corrected pace deficit of the team's faster car vs. the race benchmark car.
+        label: Avg Car Pace Deficit (%)
+        type: simple
+        agg: average
+        expr: car_pace_deficit_pct
+      - name: avg_tyre_deg_slope
+        description: Mean fuel-corrected tire degradation slope across measured stints (seconds lost per lap).
+        label: Avg Tire Deg Slope (s/lap)
+        type: simple
+        agg: average
+        expr: avg_deg_slope_s_per_lap
+      - name: avg_teammate_pace_spread
+        description: Mean fuel-corrected lap-time gap between faster and slower teammates in identical hardware.
+        label: Avg Teammate Spread (s/lap)
+        type: simple
+        agg: average
+        expr: teammate_pace_spread_s
+      - name: total_purple_mini_sectors
+        description: Total session-best (purple) mini-sectors recorded on clean racing laps.
+        label: Purple Mini-Sectors
+        type: simple
+        agg: sum
+        expr: total_purple_mini_sectors
+
+metrics:
+  - name: elite_pit_stop_rate
+    description: Share of stationary service pit stops completed in under 2.5 seconds.
+    label: Elite Pit Stop Rate
+    type: ratio
+    numerator: total_elite_pit_stops
+    denominator: total_service_pit_stops
+
+  - name: double_points_rate
+    description: Share of Grands Prix where both cars from a team scored points.
+    label: Double-Points Rate
+    type: ratio
+    numerator: double_points_races
+    denominator: races_run
+
+  - name: points_per_race
+    description: Average championship points scored per Grand Prix entry.
+    label: Points per Race
+    type: derived
+    expr: "pts / races"
+    input_metrics:
+      - name: team_points
+        alias: pts
+      - name: races_run
+        alias: races
+
+saved_queries:
+  - name: constructor_championship_summary
+    description: All-seasons constructor standings, double-points consistency, and pit crew execution.
+    query_params:
+      metrics:
+        - team_points
+        - points_per_race
+        - double_points_rate
+        - avg_pit_stop_seconds
+        - elite_pit_stop_rate
+      group_by:
+        - Dimension('team_race__team_name')
+
+  - name: season_2026_constructor_standings
+    description: 2026 new-regulation era constructor standings and pit crew execution.
+    query_params:
+      metrics:
+        - team_points
+        - races_run
+        - points_per_race
+        - double_points_rate
+        - avg_pit_stop_seconds
+        - elite_pit_stop_rate
+      group_by:
+        - Dimension('team_race__team_name')
+      where:
+        - "{{ Dimension('team_race__season_year') }} = 2026"
+
+  - name: pit_crew_benchmarks_by_season
+    description: Season-over-season pit crew execution (2025 vs 2026) by racing team.
+    query_params:
+      metrics:
+        - total_service_pit_stops
+        - avg_pit_stop_seconds
+        - total_elite_pit_stops
+        - elite_pit_stop_rate
+        - fastest_stop_awards
+      group_by:
+        - Dimension('team_race__season_year')
+        - Dimension('team_race__team_name')
+
+  - name: team_principal_debrief_by_archetype
+    description: Constructor car pace deficit, tire degradation slope, and teammate spread by circuit archetype.
+    query_params:
+      metrics:
+        - avg_car_pace_deficit_pct
+        - avg_tyre_deg_slope
+        - avg_teammate_pace_spread
+        - total_purple_mini_sectors
+      group_by:
+        - Dimension('team_debrief__circuit_archetype')
+        - Dimension('team_debrief__team_name')

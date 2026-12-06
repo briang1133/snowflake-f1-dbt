@@ -1,0 +1,41 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# dbt build artifacts & local user metadata
+target/
+dbt_packages/
+dbt_internal_packages/
+logs/
+.user.yml
+
+# OS / Editor
+.DS_Store
+
+# dbt Charts local renders
+renders/
+
+# Secrets, environment files & local credentials
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.secrets
+*.secret
+*.secrets
+secrets.yml
+secrets.yaml
+secrets.json
+*_token*
+*.token
+*credentials*.json
+*.credentials
+profiles.local.yml

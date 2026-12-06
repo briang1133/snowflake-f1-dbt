@@ -1,0 +1,115 @@
+name: dbt CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: dbt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC token -> Snowflake workload identity (service user F1_DBT_CI)
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+  SNOWFLAKE_USER: F1_DBT_CI
+  SNOWFLAKE_ROLE: F1_DBT_DEPLOYER
+  SNOWFLAKE_WAREHOUSE: SNOWFLAKE_LEARNING_WH
+  PROD_PROJECT: DBT_DEMO_DATA.F1.F1_DBT
+  CI_PROJECT: DBT_DEMO_DATA.F1_CI.F1_DBT_CI
+  DBT_VERSION: "2.0.0"
+
+jobs:
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o /tmp/checksums.txt
+          grep "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" /tmp/checksums.txt | awk '{print $1 "  /tmp/gitleaks.tar.gz"}' | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan for secrets
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            gitleaks git --config .gitleaks.toml --redact --verbose \
+              --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+            gitleaks dir . --config .gitleaks.toml --redact --verbose
+          else
+            gitleaks git --config .gitleaks.toml --redact --verbose
+          fi
+
+  dbt-slim-ci:
+    name: dbt Slim CI (Snowflake)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Snowflake CLI (OIDC)
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+
+      - name: Test Snowflake connection
+        run: snow connection test -x
+
+      - name: Deploy PR code as the CI tester object (never touches prod)
+        run: |
+          snow dbt deploy "$CI_PROJECT" --source . --default-target ci -x
+          snow sql -x -q "ALTER DBT PROJECT $CI_PROJECT SET DBT_VERSION = '$DBT_VERSION'"
+
+      - name: Check whether prod has state to compare against
+        id: state
+        run: |
+          STATE=$(snow sql -x --format json -q \
+            "SELECT SYSTEM\$DBT_GET_LAST_SUCCESSFUL_RUN_TARGET('$PROD_PROJECT') AS T" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print("yes" if r and r[0].get("T") else "no")')
+          echo "available=$STATE" >> "$GITHUB_OUTPUT"
+
+      - name: Slim CI build (modified models + downstream, defer unchanged to prod)
+        if: steps.state.outputs.available == 'yes'
+        run: |
+          echo "### Slim CI: \`state:modified+\` deferring to \`$PROD_PROJECT\`" >> "$GITHUB_STEP_SUMMARY"
+          snow dbt execute -x \
+            --import "SYSTEM\$DBT_GET_LAST_SUCCESSFUL_RUN_TARGET('$PROD_PROJECT') as state" \
+            "$CI_PROJECT" \
+            build --target ci --state ./imports/state --defer --select state:modified+
+
+      - name: Full CI build (no prod state in the last 14 days)
+        if: steps.state.outputs.available != 'yes'
+        run: |
+          echo "### Full CI build (no successful prod run found)" >> "$GITHUB_STEP_SUMMARY"
+          snow dbt execute -x "$CI_PROJECT" build --target ci
+
+  dbt-charts:
+    name: Validate dbt Charts boards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dbt Charts (dct)
+        run: uv tool install dbt-charts
+
+      - name: Validate boards and exposures (YAML, refs, exposure sync)
+        run: |
+          dct validate
+          dct exposures --check

@@ -1,0 +1,24 @@
+title = "snowflake-f1-dbt gitleaks configuration"
+
+[extend]
+# Inherit all built-in gitleaks secret detectors (AWS, GCP, GitHub, private keys, JWTs, etc.)
+useDefault = true
+
+[[rules]]
+id = "snowflake-password-assignment"
+description = "Hardcoded Snowflake password, token, or private key passphrase in a profile or config"
+regex = '''(?i)\b(password|private_key_passphrase|token)\s*[:=]\s*['"]?[^\s'"{}]{8,}['"]?'''
+tags = ["secret", "snowflake"]
+
+[[rules]]
+id = "generic-jwt-token"
+description = "Hardcoded JSON Web Token (including Snowflake programmatic access tokens)"
+regex = '''\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b'''
+tags = ["secret", "jwt"]
+
+[allowlist]
+description = "Ignore GitHub Secrets / vars templates and SQL placeholders"
+regexes = [
+  '''\$\{\{\s*(secrets|vars)\.[A-Z0-9_]+\s*\}\}''',
+  '''PASSWORD\s*=\s*'<[^>]+>' ''',
+]

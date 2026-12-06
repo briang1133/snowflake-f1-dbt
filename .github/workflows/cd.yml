@@ -1,0 +1,70 @@
+name: dbt CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full_refresh:
+        description: "Force full refresh of incremental dbt models"
+        required: false
+        default: false
+        type: boolean
+
+# The weekly OpenF1 ingest + rebuild runs as Snowflake tasks (snowflake/03_weekly_tasks.sql), not on a GitHub cron.
+
+concurrency:
+  group: dbt-cd-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC token -> Snowflake workload identity (service user F1_DBT_CD, main only)
+
+env:
+  SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+  SNOWFLAKE_USER: F1_DBT_CD
+  SNOWFLAKE_ROLE: F1_DBT_DEPLOYER
+  SNOWFLAKE_WAREHOUSE: SNOWFLAKE_LEARNING_WH
+  PROD_PROJECT: DBT_DEMO_DATA.F1.F1_DBT
+
+jobs:
+  deploy-prod:
+    name: Deploy and build prod (DBT_DEMO_DATA.F1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Snowflake CLI (OIDC)
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+
+      - name: Test Snowflake connection
+        run: snow connection test -x
+
+      # Updates the existing object in place, keeping its run history (Slim CI state).
+      # Never CREATE OR REPLACE this object.
+      - name: Deploy merged code to the prod dbt project object
+        run: snow dbt deploy "$PROD_PROJECT" --source . --default-target prod -x
+
+      - name: Build prod
+        run: |
+          ARGS="--target prod"
+          if [ "${{ inputs.full_refresh }}" = "true" ]; then
+            ARGS="$ARGS --full-refresh"
+          fi
+          snow dbt execute -x "$PROD_PROJECT" build $ARGS
+
+      - name: Write deployment summary
+        if: always()
+        run: |
+          {
+            echo "### f1-dbt prod deployment"
+            echo ""
+            echo "- **dbt project object**: \`$PROD_PROJECT\` (dbt v2, live version)"
+            echo "- **Models**: \`DBT_DEMO_DATA.F1\`"
+            echo "- **Commit**: \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
