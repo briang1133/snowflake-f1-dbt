@@ -127,7 +127,7 @@
           "type": "VARCHAR"
         }
       ],
-      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n)\nSELECT\n    n.debrief_markdown AS DEBRIEF\nFROM DBT_DEMO_DATA.F1.FCT_RACE_DEBRIEF_NARRATIVE AS n\nINNER JOIN picked AS p\n    ON n.session_key = p.session_key",
+      "sql": "WITH race_list AS (\n    SELECT\n        session_key,\n        race_date,\n        season_year || ' ' || meeting_name AS race_label\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_WIN_FACTORS\n    GROUP BY\n        session_key,\n        race_date,\n        season_year,\n        meeting_name\n),\npicked AS (\n    SELECT\n        session_key\n    FROM race_list\n    WHERE\n        {{ filter('race_label') }}\n    ORDER BY\n        race_date DESC\n    LIMIT 1\n),\ndebrief AS (\n    SELECT\n        n.debrief_markdown AS md\n    FROM DBT_DEMO_DATA.F1.FCT_RACE_DEBRIEF_NARRATIVE AS n\n    INNER JOIN picked AS p\n        ON n.session_key = p.session_key\n),\nlines AS (\n    SELECT\n        l.index AS line_no,\n        TRIM(REGEXP_REPLACE(l.value, '[#*]', '')) AS line,\n        STARTSWITH(TRIM(l.value), '#')\n            OR (STARTSWITH(TRIM(l.value), '**') AND ENDSWITH(TRIM(l.value), '**') AND LENGTH(TRIM(l.value)) <= 60) AS is_heading\n    FROM debrief AS d,\n        LATERAL SPLIT_TO_TABLE(d.md, '\\n') AS l\n    WHERE\n        TRIM(REGEXP_REPLACE(l.value, '[#*]', '')) <> ''\n)\nSELECT\n    LISTAGG(\n        IFF(is_heading AND line_no > 1, '\\n', '')\n            || REGEXP_REPLACE(IFF(is_heading, UPPER(line), line), '([^\\n]{60,95}) ', '\\\\1\\n'),\n        '\\n'\n    ) WITHIN GROUP (ORDER BY line_no) AS DEBRIEF\nFROM lines",
       "filter_bindings": [
         {
           "filter_id": "race_label"
@@ -438,24 +438,24 @@
         "ai-debrief": {
           "x": 0,
           "y": 4,
-          "w": 7,
-          "h": 6
+          "w": 12,
+          "h": 8
         },
         "factor-chart": {
-          "x": 7,
-          "y": 4,
+          "x": 0,
+          "y": 12,
           "w": 5,
-          "h": 6
+          "h": 5
         },
         "factor-evidence": {
-          "x": 0,
-          "y": 10,
-          "w": 12,
-          "h": 4
+          "x": 5,
+          "y": 12,
+          "w": 7,
+          "h": 5
         },
         "gap-chart": {
           "x": 0,
-          "y": 14,
+          "y": 17,
           "w": 12,
           "h": 5
         }
@@ -698,18 +698,34 @@
         },
         {
           "tile_id": "ai-debrief",
-          "type": "table",
+          "type": "chart",
           "title": "Race engineer debrief (AI)",
           "description": "Written by AI_COMPLETE from the win factors once per race, when the race is first built. Check numbers against the factor table.",
           "datasources": [
             "ds-debrief"
           ],
           "spec": {
-            "columns": [
-              {
-                "field": "DEBRIEF"
+            "mark": {
+              "type": "text",
+              "align": "left",
+              "baseline": "top",
+              "lineBreak": "\n",
+              "fontSize": 14,
+              "lineHeight": 21,
+              "x": 12,
+              "y": 12
+            },
+            "encoding": {
+              "text": {
+                "field": "DEBRIEF",
+                "type": "nominal"
               }
-            ]
+            },
+            "config": {
+              "view": {
+                "stroke": null
+              }
+            }
           }
         },
         {
@@ -1234,5 +1250,8 @@
         }
       ]
     }
-  ]
+  ],
+  "spec_version": 2,
+  "spec_revision": 20,
+  "package_version": "2.20.0"
 }
