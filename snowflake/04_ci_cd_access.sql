@@ -54,4 +54,4 @@ CREATE USER IF NOT EXISTS F1_DBT_CD
 GRANT ROLE F1_DBT_DEPLOYER TO USER F1_DBT_CI;
 GRANT ROLE F1_DBT_DEPLOYER TO USER F1_DBT_CD;
 
--- After this runs, switch `role:` in dbt_projects_profiles.yml from ACCOUNTADMIN to F1_DBT_DEPLOYER.
+-- dbt_projects_profiles.yml uses role F1_DBT_DEPLOYER for every target.

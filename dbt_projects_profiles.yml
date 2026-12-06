@@ -9,7 +9,7 @@ f1_dbt:
       type: snowflake
       account: "not needed"
       user: "not needed"
-      role: ACCOUNTADMIN
+      role: F1_DBT_DEPLOYER
       warehouse: SNOWFLAKE_LEARNING_WH
       database: DBT_DEMO_DATA
       schema: F1_DEV
@@ -18,7 +18,7 @@ f1_dbt:
       type: snowflake
       account: "not needed"
       user: "not needed"
-      role: ACCOUNTADMIN
+      role: F1_DBT_DEPLOYER
       warehouse: SNOWFLAKE_LEARNING_WH
       database: DBT_DEMO_DATA
       schema: F1_CI
@@ -27,7 +27,7 @@ f1_dbt:
       type: snowflake
       account: "not needed"
       user: "not needed"
-      role: ACCOUNTADMIN
+      role: F1_DBT_DEPLOYER
       warehouse: SNOWFLAKE_LEARNING_WH
       database: DBT_DEMO_DATA
       schema: F1
