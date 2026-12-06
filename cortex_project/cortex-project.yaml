@@ -1,0 +1,7 @@
+version: 1
+artifacts:
+  - path: F1_RACE_ANALYST.agent.yaml
+    type: cortex_agent
+    targets:
+      default:
+        object: DBT_DEMO_DATA.F1.F1_RACE_ANALYST

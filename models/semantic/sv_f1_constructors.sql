@@ -35,10 +35,19 @@ RELATIONSHIPS (
 )
 FACTS (
   team_race.team_points_scored AS team_race.team_points_scored,
+  team_race.elite_stop_count AS team_race.elite_stop_count COMMENT = 'Service pit stops under 2.5 seconds in that race',
+  team_race.service_pit_stops AS team_race.service_pit_stops COMMENT = 'Stationary tyre-service pit stops in that race',
   driver_race.points_scored AS driver_race.points_scored,
+  driver_race.winning_margin_seconds AS driver_race.winning_margin_seconds
+    WITH SYNONYMS = ('winning margin', 'margin of victory')
+    COMMENT = 'Race winner''s gap to second place in seconds (same value on every row of that race)',
+  driver_race.gap_to_leader_seconds AS driver_race.gap_to_leader_seconds
+    WITH SYNONYMS = ('gap to winner', 'gap to leader', 'time behind winner')
+    COMMENT = 'Finishing gap to the race winner in seconds (0 for the winner; NULL when lapped or not classified)',
   pit_stops.stop_duration_seconds AS pit_stops.stop_duration_seconds
     COMMENT = 'Stationary pit stop time in seconds (car stopped, tyres changed)',
   debrief.car_pace_deficit_pct AS debrief.car_pace_deficit_pct,
+  debrief.avg_deg_slope_s_per_lap AS debrief.avg_deg_slope_s_per_lap COMMENT = 'Team mean fuel-corrected degradation slope in that race (seconds per lap)',
   stints.deg_slope_s_per_lap AS stints.deg_slope_s_per_lap
 )
 DIMENSIONS (
@@ -124,28 +133,28 @@ AI_VERIFIED_QUERIES (
   constructor_standings_2026 AS (
     QUESTION 'What are the 2026 constructor standings?'
     ONBOARDING_QUESTION TRUE
-    SQL 'SELECT t.team_name, SUM(tr.team_points_scored) AS team_points, COUNT(tr.team_race_id) AS races_run FROM team_race AS tr JOIN races AS r ON tr.session_key = r.session_key JOIN teams AS t ON tr.team_name = t.team_name WHERE r.season_year = 2026 GROUP BY t.team_name ORDER BY team_points DESC'
+    SQL 'SELECT tr.team_name, SUM(tr.team_points_scored) AS team_points, COUNT(tr.team_race_id) AS races_run FROM __team_race AS tr JOIN __races AS r ON tr.session_key = r.session_key WHERE r.season = 2026 GROUP BY tr.team_name ORDER BY team_points DESC NULLS LAST'
   ),
   fastest_median_pit_stop_2026 AS (
     QUESTION 'Which team had the fastest median pit stop in 2026?'
     ONBOARDING_QUESTION TRUE
-    SQL 'SELECT ps.team_name, ROUND(MEDIAN(ps.stop_duration_seconds), 2) AS median_stop_seconds, COUNT(ps.pit_stop_id) AS pit_stops FROM pit_stops AS ps JOIN races AS r ON ps.session_key = r.session_key WHERE ps.is_service_stop = TRUE AND r.season_year = 2026 GROUP BY ps.team_name ORDER BY median_stop_seconds ASC'
+    SQL 'SELECT ps.team_name, ROUND(MEDIAN(ps.stop_duration_seconds), 2) AS median_stop_seconds, COUNT(ps.pit_stop_id) AS pit_stops FROM __pit_stops AS ps JOIN __races AS r ON ps.session_key = r.session_key WHERE ps.is_service_stop = TRUE AND r.season = 2026 GROUP BY ps.team_name ORDER BY median_stop_seconds ASC NULLS LAST'
   ),
   las_vegas_2026_winner AS (
     QUESTION 'Who won the 2026 Las Vegas Grand Prix?'
     ONBOARDING_QUESTION TRUE
-    SQL 'SELECT r.meeting_name, dr.driver_full_name, dr.team_name, dr.winning_margin_seconds FROM driver_race AS dr JOIN races AS r ON dr.session_key = r.session_key WHERE dr.is_winner = TRUE AND r.season_year = 2026 AND r.meeting_name ILIKE ''%Las Vegas%'''
+    SQL 'SELECT r.grand_prix, dr.driver, dr.team_name, dr.winning_margin_seconds FROM __driver_race AS dr JOIN __races AS r ON dr.session_key = r.session_key WHERE dr.is_winner = TRUE AND r.season = 2026 AND r.grand_prix ILIKE ''%Las Vegas%'''
   ),
   most_wins_2025 AS (
     QUESTION 'Which drivers won the most races in 2025?'
-    SQL 'SELECT dr.driver_full_name, dr.team_name, SUM(IFF(dr.is_winner, 1, 0)) AS race_wins FROM driver_race AS dr JOIN races AS r ON dr.session_key = r.session_key WHERE r.season_year = 2025 GROUP BY dr.driver_full_name, dr.team_name HAVING race_wins > 0 ORDER BY race_wins DESC'
+    SQL 'SELECT dr.driver, dr.team_name, SUM(IFF(dr.is_winner, 1, 0)) AS race_wins FROM __driver_race AS dr JOIN __races AS r ON dr.session_key = r.session_key WHERE r.season = 2025 GROUP BY dr.driver, dr.team_name HAVING SUM(IFF(dr.is_winner, 1, 0)) > 0 ORDER BY race_wins DESC NULLS LAST'
   ),
   tyre_deg_high_downforce_street AS (
     QUESTION 'Which constructor has the worst tyre degradation on high-downforce street circuits?'
-    SQL 'SELECT d.team_name, ROUND(AVG(d.avg_deg_slope_s_per_lap), 4) AS avg_tyre_deg_slope FROM debrief AS d JOIN races AS r ON d.session_key = r.session_key WHERE r.circuit_archetype = ''high_downforce_street'' AND d.avg_deg_slope_s_per_lap IS NOT NULL GROUP BY d.team_name ORDER BY avg_tyre_deg_slope DESC'
+    SQL 'SELECT d.team_name, ROUND(AVG(d.avg_deg_slope_s_per_lap), 4) AS avg_tyre_deg_slope FROM __debrief AS d JOIN __races AS r ON d.session_key = r.session_key WHERE r.circuit_archetype = ''high_downforce_street'' AND d.avg_deg_slope_s_per_lap IS NOT NULL GROUP BY d.team_name ORDER BY avg_tyre_deg_slope DESC NULLS LAST'
   ),
   elite_pit_stop_rate_by_season AS (
     QUESTION 'What is each team''s elite pit stop rate by season?'
-    SQL 'SELECT r.season_year, tr.team_name, ROUND(SUM(tr.elite_stop_count) / NULLIF(SUM(tr.service_pit_stops), 0), 3) AS elite_pit_stop_rate FROM team_race AS tr JOIN races AS r ON tr.session_key = r.session_key GROUP BY r.season_year, tr.team_name ORDER BY r.season_year, elite_pit_stop_rate DESC'
+    SQL 'SELECT r.season, tr.team_name, ROUND(SUM(tr.elite_stop_count) / NULLIF(SUM(tr.service_pit_stops), 0), 3) AS elite_pit_stop_rate FROM __team_race AS tr JOIN __races AS r ON tr.session_key = r.session_key GROUP BY r.season, tr.team_name ORDER BY r.season, elite_pit_stop_rate DESC NULLS LAST'
   )
 )
