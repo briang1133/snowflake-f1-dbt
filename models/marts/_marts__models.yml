@@ -45,6 +45,7 @@ models:
         constraints:
           - type: not_null
       - name: driver_roster
+        description: List of drivers associated with the team. 
         data_type: varchar
         dimension:
           type: categorical
