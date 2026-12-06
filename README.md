@@ -15,6 +15,7 @@ Ported from the DuckDB / MotherDuck project [briang1133/f1-dbt](https://github.c
 | Scheduling | Snowflake tasks: ingest every Monday 12:43 UTC, then `build` |
 | CI/CD | GitHub Actions + Snowflake CLI with OIDC (no stored credentials); one isolated schema per pull request |
 | Semantic layer | Snowflake semantic view `DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS` (dbt model, `dbt_semantic_view` package) for Cortex Analyst |
+| Agent | Cortex Agent `DBT_DEMO_DATA.F1.F1_RACE_ANALYST` (spec in `cortex_project/F1_RACE_ANALYST.agent.yaml`) answers F1 questions over the semantic view |
 | Dashboards | Snowsight dashboards in `dashboards/*.dash`, querying the semantic view |
 | Boards | dbt Charts YAML in `charts/`, wired into the DAG via `models/dbt_charts/exposures.yml` |
 
@@ -34,6 +35,7 @@ Ported from the DuckDB / MotherDuck project [briang1133/f1-dbt](https://github.c
   2. `02_ingest_openf1_procedure.sql`: the ingestion procedure
   3. `03_weekly_tasks.sql`: weekly ingest + build task graph, daily sweep of stale PR CI schemas
   4. `04_ci_cd_access.sql`: `F1_DBT_DEPLOYER` role and OIDC service users for GitHub Actions
+  5. `05_cortex_agent.sql`: Cortex Agent grants, creation, and how to update / share it
 - `dbt_projects_profiles.yml`: Snowflake targets `dev` (`F1_DEV`), `ci` (`env_var('DBT_CI_SCHEMA')`, default `F1_CI`
   from `env.yml`, `F1_PR_<N>` per pull request), `prod` (`F1`).
 - `packages.yml`: `Snowflake-Labs/dbt_semantic_view`. Downloads need the `DBT_PACKAGES_ACCESS` integration, so pass
