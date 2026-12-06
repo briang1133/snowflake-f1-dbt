@@ -21,7 +21,7 @@ f1_dbt:
       role: F1_DBT_DEPLOYER
       warehouse: SNOWFLAKE_LEARNING_WH
       database: DBT_DEMO_DATA
-      schema: F1_CI
+      schema: "{{ env_var('DBT_CI_SCHEMA') }}" # F1_PR_<N> per pull request; default F1_CI in env.yml
       threads: 8
     prod:
       type: snowflake

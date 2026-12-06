@@ -1,0 +1,957 @@
+{
+  "version": 2,
+  "title": "F1 Team Principal Post-Race Debrief",
+  "filters": {
+    "season": {
+      "label": "Season",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "static",
+        "values": [
+          "2026",
+          "2025"
+        ]
+      },
+      "default_values": [
+        "2026"
+      ]
+    },
+    "team": {
+      "label": "Racing Team",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "static",
+        "values": [
+          "Alpine",
+          "Aston Martin",
+          "Audi",
+          "Cadillac",
+          "Ferrari",
+          "Haas F1 Team",
+          "Kick Sauber",
+          "McLaren",
+          "Mercedes",
+          "Racing Bulls",
+          "Red Bull Racing",
+          "Williams"
+        ]
+      },
+      "default_values": []
+    },
+    "circuit_archetype": {
+      "label": "Circuit Archetype",
+      "mode": "single_select",
+      "valueType": "STRING",
+      "options": {
+        "source": "static",
+        "values": [
+          "balanced_all_round",
+          "high_downforce_street",
+          "high_speed_aero",
+          "low_drag_power",
+          "rear_limited_traction"
+        ]
+      },
+      "default_values": []
+    }
+  },
+  "datasources": {
+    "ds-pace-deficit-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(avg_car_pace_deficit_pct) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-deg-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(avg_tyre_deg_slope) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-spread-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(avg_teammate_pace_spread) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-purple-kpi": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "CURRENT_VALUE",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    AGG(total_purple_mini_sectors) AS CURRENT_VALUE\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-pace-trend": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "RACE_DATE",
+          "type": "DATE"
+        },
+        {
+          "name": "TEAM_SERIES",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "CAR_PACE_DEFICIT",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "WITH per_race AS (\n    SELECT\n        race_date,\n        season,\n        team,\n        AGG(avg_car_pace_deficit_pct) AS deficit,\n        AGG(avg_team_points) AS pts\n    FROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\n    WHERE\n        {{ filter('season') }}\n        AND {{ filter('team') }}\n        AND {{ filter('circuit_archetype') }}\n    GROUP BY\n        race_date,\n        season,\n        team\n),\ntop_teams AS (\n    SELECT\n        team\n    FROM per_race\n    GROUP BY\n        team\n    ORDER BY\n        SUM(pts) DESC\n    LIMIT 5\n),\nseason_span AS (\n    SELECT\n        COUNT(DISTINCT season) AS n\n    FROM per_race\n)\nSELECT\n    p.race_date AS RACE_DATE,\n    IFF(s.n > 1, p.team || ' (' || p.season || ')', p.team) AS TEAM_SERIES,\n    p.deficit AS CAR_PACE_DEFICIT\nFROM per_race AS p\nINNER JOIN top_teams AS t\n    ON p.team = t.team\nCROSS JOIN season_span AS s\nWHERE\n    p.deficit IS NOT NULL\nORDER BY\n    RACE_DATE,\n    TEAM_SERIES",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-deg-by-team": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "DEG_S_PER_LAP",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    team AS TEAM,\n    AGG(avg_tyre_deg_slope) AS DEG_S_PER_LAP\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}\nGROUP BY\n    team\nHAVING\n    AGG(avg_tyre_deg_slope) IS NOT NULL\nORDER BY\n    DEG_S_PER_LAP ASC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-teammate-spread": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "SPREAD_S",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    team AS TEAM,\n    AGG(avg_teammate_pace_spread) AS SPREAD_S\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}\nGROUP BY\n    team\nHAVING\n    AGG(avg_teammate_pace_spread) IS NOT NULL\nORDER BY\n    SPREAD_S ASC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-aero-profile": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "SPEED_DELTA_KPH",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    team AS TEAM,\n    AGG(avg_speed_trap_delta_kph) AS SPEED_DELTA_KPH\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}\nGROUP BY\n    team\nHAVING\n    AGG(avg_speed_trap_delta_kph) IS NOT NULL\nORDER BY\n    SPEED_DELTA_KPH DESC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-deg-by-cspec": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "C_SPEC",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "DEG_S_PER_LAP",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    pirelli_c_spec AS C_SPEC,\n    AGG(avg_compound_deg_slope) AS DEG_S_PER_LAP\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    pirelli_c_spec IN ('C1', 'C2', 'C3', 'C4', 'C5')\n    AND {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}\nGROUP BY\n    pirelli_c_spec\nORDER BY\n    C_SPEC ASC",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-archetype-summary": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "ARCHETYPE",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "ENTRIES",
+          "type": "NUMBER"
+        },
+        {
+          "name": "CAR_DEFICIT",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DEG_SLOPE",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TRAP_DELTA_KPH",
+          "type": "NUMBER"
+        },
+        {
+          "name": "SPREAD_S",
+          "type": "NUMBER"
+        },
+        {
+          "name": "AVG_PTS",
+          "type": "NUMBER"
+        }
+      ],
+      "sql": "SELECT\n    circuit_archetype AS ARCHETYPE,\n    AGG(debrief_entries) AS ENTRIES,\n    AGG(avg_car_pace_deficit_pct) AS CAR_DEFICIT,\n    AGG(avg_tyre_deg_slope) AS DEG_SLOPE,\n    AGG(avg_speed_trap_delta_kph) AS TRAP_DELTA_KPH,\n    AGG(avg_teammate_pace_spread) AS SPREAD_S,\n    AGG(avg_team_points) AS AVG_PTS\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}\nGROUP BY\n    circuit_archetype\nORDER BY\n    CAR_DEFICIT ASC NULLS LAST",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    },
+    "ds-recent-debriefs": {
+      "type": "sql",
+      "columns": [
+        {
+          "name": "RACE_DATE",
+          "type": "DATE"
+        },
+        {
+          "name": "CIRCUIT",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "TEAM",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "LEAD",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "PACE_RANK",
+          "type": "NUMBER"
+        },
+        {
+          "name": "CAR_DEFICIT",
+          "type": "NUMBER"
+        },
+        {
+          "name": "DEG_SLOPE",
+          "type": "NUMBER"
+        },
+        {
+          "name": "SPREAD_S",
+          "type": "NUMBER"
+        },
+        {
+          "name": "TRAP_KPH",
+          "type": "NUMBER"
+        },
+        {
+          "name": "FOCUS_AREA",
+          "type": "VARCHAR"
+        }
+      ],
+      "sql": "SELECT\n    race_date AS RACE_DATE,\n    circuit AS CIRCUIT,\n    team AS TEAM,\n    lead_driver_code AS LEAD,\n    car_pace_rank AS PACE_RANK,\n    AGG(avg_car_pace_deficit_pct) AS CAR_DEFICIT,\n    AGG(avg_tyre_deg_slope) AS DEG_SLOPE,\n    AGG(avg_teammate_pace_spread) AS SPREAD_S,\n    AGG(avg_speed_trap_delta_kph) AS TRAP_KPH,\n    primary_focus_area AS FOCUS_AREA\nFROM DBT_DEMO_DATA.F1.SV_F1_CONSTRUCTORS\nWHERE\n    {{ filter('season') }}\n    AND {{ filter('team') }}\n    AND {{ filter('circuit_archetype') }}\nGROUP BY\n    race_date,\n    circuit,\n    team,\n    lead_driver_code,\n    car_pace_rank,\n    primary_focus_area\nORDER BY\n    RACE_DATE DESC,\n    PACE_RANK ASC NULLS LAST\nLIMIT 30",
+      "filter_bindings": [
+        {
+          "filter_id": "season"
+        },
+        {
+          "filter_id": "team"
+        },
+        {
+          "filter_id": "circuit_archetype"
+        }
+      ]
+    }
+  },
+  "layout": {
+    "debrief": {
+      "meta": {
+        "default": true
+      },
+      "positions": {
+        "pace-deficit-kpi": {
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "deg-kpi": {
+          "x": 3,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "spread-kpi": {
+          "x": 6,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "purple-kpi": {
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        "pace-trend": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 4
+        },
+        "deg-by-team": {
+          "x": 0,
+          "y": 6,
+          "w": 6,
+          "h": 4
+        },
+        "teammate-spread": {
+          "x": 6,
+          "y": 6,
+          "w": 6,
+          "h": 4
+        },
+        "aero-profile": {
+          "x": 0,
+          "y": 10,
+          "w": 6,
+          "h": 4
+        },
+        "deg-by-cspec": {
+          "x": 6,
+          "y": 10,
+          "w": 6,
+          "h": 4
+        },
+        "archetype-summary": {
+          "x": 0,
+          "y": 14,
+          "w": 12,
+          "h": 3
+        },
+        "recent-debriefs": {
+          "x": 0,
+          "y": 17,
+          "w": 12,
+          "h": 5
+        }
+      }
+    }
+  },
+  "tabs": [
+    {
+      "tab_id": "debrief",
+      "title": "Debrief",
+      "tiles": [
+        {
+          "tile_id": "pace-deficit-kpi",
+          "type": "chart",
+          "title": "Avg Car Pace Deficit",
+          "description": "Mean fuel-corrected pace gap of the team's faster car to the race benchmark car.",
+          "datasources": [
+            "ds-pace-deficit-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "percent",
+                  "decimals": 2,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "deg-kpi",
+          "type": "chart",
+          "title": "Avg Tyre Degradation",
+          "description": "Mean fuel-corrected degradation slope (seconds lost per lap).",
+          "datasources": [
+            "ds-deg-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 3,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false,
+                  "suffix": " s/lap"
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "spread-kpi",
+          "type": "chart",
+          "title": "Avg Teammate Spread",
+          "description": "Mean lap-time gap between teammates in identical machinery.",
+          "datasources": [
+            "ds-spread-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 3,
+                  "abbreviate": false,
+                  "deltaColorMode": "decreasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false,
+                  "suffix": " s/lap"
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "purple-kpi",
+          "type": "chart",
+          "title": "Purple Mini-Sectors",
+          "description": "Session-best mini-sectors recorded on clean racing laps.",
+          "datasources": [
+            "ds-purple-kpi"
+          ],
+          "spec": {
+            "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+            "data": {
+              "name": "values"
+            },
+            "usermeta": {
+              "snowflake": {
+                "chartType": "scorecard",
+                "scorecardConfig": {
+                  "currentColumn": "CURRENT_VALUE",
+                  "labelField": "",
+                  "format": "decimal",
+                  "decimals": 0,
+                  "abbreviate": false,
+                  "deltaColorMode": "increasesBetter",
+                  "comparisonMode": "manual",
+                  "comparisonEnabled": false,
+                  "sparklineEnabled": false,
+                  "labelEnabled": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "tile_id": "pace-trend",
+          "type": "chart",
+          "title": "Car Pace Deficit by Round",
+          "description": "Fuel-corrected pace deficit to the race benchmark car per round (top 5 teams by points, or the selected team). Lower is better.",
+          "datasources": [
+            "ds-pace-trend"
+          ],
+          "spec": {
+            "mark": {
+              "type": "line"
+            },
+            "encoding": {
+              "x": {
+                "field": "RACE_DATE",
+                "type": "temporal",
+                "title": null
+              },
+              "y": {
+                "field": "CAR_PACE_DEFICIT",
+                "type": "quantitative",
+                "title": "Pace deficit",
+                "axis": {
+                  "format": ".1%"
+                }
+              },
+              "color": {
+                "field": "TEAM_SERIES",
+                "type": "nominal",
+                "title": "Team"
+              },
+              "tooltip": [
+                {
+                  "field": "RACE_DATE",
+                  "type": "temporal"
+                },
+                {
+                  "field": "TEAM_SERIES",
+                  "type": "nominal"
+                },
+                {
+                  "field": "CAR_PACE_DEFICIT",
+                  "type": "quantitative",
+                  "format": ",.4~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "deg-by-team",
+          "type": "chart",
+          "title": "Tyre Degradation by Team",
+          "description": "Mean fuel-corrected degradation slope. Lower is better.",
+          "datasources": [
+            "ds-deg-by-team"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#d62728"
+            },
+            "encoding": {
+              "x": {
+                "field": "TEAM",
+                "type": "nominal",
+                "sort": "y",
+                "title": null
+              },
+              "y": {
+                "field": "DEG_S_PER_LAP",
+                "type": "quantitative",
+                "title": "Seconds lost per lap"
+              },
+              "tooltip": [
+                {
+                  "field": "TEAM",
+                  "type": "nominal"
+                },
+                {
+                  "field": "DEG_S_PER_LAP",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "teammate-spread",
+          "type": "chart",
+          "title": "Teammate Pace Spread",
+          "description": "Mean lap-time gap between Car 1 and Car 2. Lower means a closer driver pairing.",
+          "datasources": [
+            "ds-teammate-spread"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#9467bd"
+            },
+            "encoding": {
+              "x": {
+                "field": "TEAM",
+                "type": "nominal",
+                "sort": "y",
+                "title": null
+              },
+              "y": {
+                "field": "SPREAD_S",
+                "type": "quantitative",
+                "title": "Seconds per lap"
+              },
+              "tooltip": [
+                {
+                  "field": "TEAM",
+                  "type": "nominal"
+                },
+                {
+                  "field": "SPREAD_S",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "aero-profile",
+          "type": "chart",
+          "title": "Speed-Trap Delta vs Field",
+          "description": "Speed-trap delta vs. the field average. Positive = lower drag / higher top speed.",
+          "datasources": [
+            "ds-aero-profile"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#17becf"
+            },
+            "encoding": {
+              "x": {
+                "field": "TEAM",
+                "type": "nominal",
+                "sort": "-y",
+                "title": null
+              },
+              "y": {
+                "field": "SPEED_DELTA_KPH",
+                "type": "quantitative",
+                "title": "km/h vs field"
+              },
+              "tooltip": [
+                {
+                  "field": "TEAM",
+                  "type": "nominal"
+                },
+                {
+                  "field": "SPEED_DELTA_KPH",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "deg-by-cspec",
+          "type": "chart",
+          "title": "Degradation by Pirelli C-Spec",
+          "description": "Mean fuel-corrected degradation by Pirelli compound spec, C1 (hardest) to C5 (softest).",
+          "datasources": [
+            "ds-deg-by-cspec"
+          ],
+          "spec": {
+            "mark": {
+              "type": "bar",
+              "color": "#8c564b"
+            },
+            "encoding": {
+              "x": {
+                "field": "C_SPEC",
+                "type": "nominal",
+                "sort": "x",
+                "title": null
+              },
+              "y": {
+                "field": "DEG_S_PER_LAP",
+                "type": "quantitative",
+                "title": "Seconds lost per lap"
+              },
+              "tooltip": [
+                {
+                  "field": "C_SPEC",
+                  "type": "nominal"
+                },
+                {
+                  "field": "DEG_S_PER_LAP",
+                  "type": "quantitative",
+                  "format": ",.3~f"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "tile_id": "archetype-summary",
+          "type": "table",
+          "title": "Performance by Circuit Archetype",
+          "description": "How each team slice performs by circuit type, to prioritize setup work for the next track.",
+          "datasources": [
+            "ds-archetype-summary"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "ARCHETYPE"
+              },
+              {
+                "field": "ENTRIES",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "CAR_DEFICIT",
+                "format": {
+                  "number": {
+                    "precision": 2,
+                    "thousands_sep": true,
+                    "style": "percent"
+                  }
+                }
+              },
+              {
+                "field": "DEG_SLOPE",
+                "format": {
+                  "number": {
+                    "precision": 4,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "TRAP_DELTA_KPH",
+                "format": {
+                  "number": {
+                    "precision": 1,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "SPREAD_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "AVG_PTS",
+                "format": {
+                  "number": {
+                    "precision": 1,
+                    "thousands_sep": true
+                  }
+                }
+              }
+            ],
+            "sort": [
+              {
+                "field": "CAR_DEFICIT",
+                "direction": "asc"
+              }
+            ]
+          }
+        },
+        {
+          "tile_id": "recent-debriefs",
+          "type": "table",
+          "title": "Recent Race Debriefs",
+          "description": "Latest 30 team race debriefs with the primary engineering focus area.",
+          "datasources": [
+            "ds-recent-debriefs"
+          ],
+          "spec": {
+            "columns": [
+              {
+                "field": "RACE_DATE",
+                "format": {
+                  "date": {
+                    "date_format": "ISO_DATE"
+                  }
+                }
+              },
+              {
+                "field": "CIRCUIT"
+              },
+              {
+                "field": "TEAM"
+              },
+              {
+                "field": "LEAD"
+              },
+              {
+                "field": "PACE_RANK",
+                "format": {
+                  "number": {
+                    "precision": 0,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "CAR_DEFICIT",
+                "format": {
+                  "number": {
+                    "precision": 2,
+                    "thousands_sep": true,
+                    "style": "percent"
+                  }
+                }
+              },
+              {
+                "field": "DEG_SLOPE",
+                "format": {
+                  "number": {
+                    "precision": 4,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "SPREAD_S",
+                "format": {
+                  "number": {
+                    "precision": 3,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "TRAP_KPH",
+                "format": {
+                  "number": {
+                    "precision": 1,
+                    "thousands_sep": true
+                  }
+                }
+              },
+              {
+                "field": "FOCUS_AREA"
+              }
+            ],
+            "sort": [
+              {
+                "field": "RACE_DATE",
+                "direction": "desc"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
